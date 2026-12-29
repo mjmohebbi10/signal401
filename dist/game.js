@@ -510,7 +510,7 @@ function stats(){
   $('scale').style.width=metres*5*view.zoom+'px'
   patrolStatus()
   const peak=view.peak
-  value('actual',peak<0?'No cars on '+street():(view.streetCount+(view.streetCount===1?' car':' cars')+' on '+street()+' · Fastest '+Math.round(kmh(peak))+' km/h'))
+  value('actual',peak<0?'No cars on '+street():(view.streetCount+(view.streetCount===1?' car':' cars')+' on '+street()+' · Fastest\u00a0'+Math.round(kmh(peak))+'\u00a0km/h'))
 }
 function frame(now){
   if(running&&!$('modal').open&&!$('dispatch').open)elapsed+=Math.min(.25,(now-last)/1000)*rate
