@@ -65,7 +65,7 @@ console.log('Challenge [arrivals including initial cars, car-seconds stopped, tr
 // a clear green. Only University Ave W changes, in both directions.
 function clearRoad(limit){
   const city=new City(8,false),rules=defaults()
-  for(const r of city.roads){r.lanes=[[],[]];r.entry=false}
+  for(const r of city.roads){r.lanes=[[],[]];r.entry=false;r.source=0}
   const cars=[city.nodes[0].roads[0],city.nodes[0].roads[2],city.nodes[6].roads[3]].map(road=>{
     const car={...city.vehicle(),road,s:-725,v:30/.72,ratio:1,wantsTurn:false}
     road.lanes[0].push(car)
@@ -86,7 +86,7 @@ console.log('Metres in six seconds [University east, University west, Phillip no
 
 // Check that a turn through the last junction adopts the destination limit.
 const turnCity=new City(8,false),turnRules=defaults()
-for(const r of turnCity.roads){r.lanes=[[],[]];r.entry=false}
+for(const r of turnCity.roads){r.lanes=[[],[]];r.entry=false;r.source=0}
 const road=turnCity.nodes[0].roads[2]
 const turning={...turnCity.vehicle(),road,s:-230,ratio:1,v:40,wantsTurn:true}
 road.lanes[0].push(turning)
@@ -103,7 +103,7 @@ assert.equal(Math.round(kmh(turning.v)),30)
 // section of University Avenue West between Hazel Street and Albert Street.
 for(const limit of [30,50,80]){
   const city=new City(12,false),plan=defaults()
-  for(const r of city.roads){r.lanes=[[],[]];r.entry=false}
+  for(const r of city.roads){r.lanes=[[],[]];r.entry=false;r.source=0}
   const road=city.nodes[3].roads[2]
   city.nodes[3].phase=0
   city.nodes[3].age=0

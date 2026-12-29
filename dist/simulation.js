@@ -1,4 +1,5 @@
 // Lengths are in map units (5 per metre). The simulation runs at 20 Hz.
+import {campus,rates,demandFor} from './demand.js'
 import {Patrol} from './patrol.js'
 import {nodes,streetNames,makeNetwork,CLEAR,BEND,routePosition} from './network.js'
 export {W,H,local,streetNames} from './network.js'
@@ -50,25 +51,22 @@ export function signal(node,axis){
   if(node.phase===axis*2+1 && node.age<2.5)return 1
   return 0
 }
-const demand=[
-  [0,.06,.05],[5,.07,.07],[8,.34,.15],[10,.23,.14],
-  [12,.20,.19],[15,.21,.20],[17,.16,.34],[19,.15,.24],[22,.10,.09],[24,.06,.05]
-]
-export function rates(hour){
-  const i=demand.findIndex(k=>k[0]>hour)
-  const a=demand[i-1],b=demand[i]
-  return [1,2].map(j=>mix(a[j],b[j],(hour-a[0])/(b[0]-a[0])))
-}
 export class City{
   constructor(hour,practice=true,seed=401){
     this.start=hour
     this.practice=practice
     this.traffic=rng(401)
+    this.arrivals=rng(705)
+    this.eventCars=rng(501)
+    this.crashes=0
+    this.journey=0
+    this.destinations=rng(883)
+    this.arrived=0
     this.walk=rng(402)
     this.chance=rng(seed)
     this.patrol=new Patrol(rng(seed^0xab198cdf))
     this.t=0
-    this.nextCrash=300+this.chance()*480
+    this.nextCrash=practice?300+this.chance()*480:Infinity
     this.incident=null
     this.id=0
     this.cleared=0
@@ -78,14 +76,25 @@ export class City{
     const {junctions,roads}=makeNetwork()
     this.nodes=junctions
     this.roads=roads
+    const profile=rates(hour)
     for(const n of this.nodes){
-      for(let j=0;j<7;j++)this.addPerson(n)
+      n.wait=0
+      const people=Math.round(6*profile[0]+(campus(n)?7*profile[2]:0))
+      for(let j=0;j<people;j++)this.addPerson(n)
       for(const r of n.roads.filter(Boolean)){
-        for(let k=0;k<Math.min(13,Math.ceil((r.length-190)/178));k++){
+        const demand=demandFor(r,profile)
+        // Leave space for the receiving junction. Rush hour fills the
+        // approach back from the stop line with a dense platoon.
+        const space=r.length-CLEAR-110
+        const count=Math.floor(space*demand/182+this.arrivals())
+        r.queued=0
+        r.source=r.entry ? .095 : r.length>800 ? Math.min(.078,r.length/42000) : 0
+        for(let k=0;k<count;k++){
           const car=this.vehicle()
-          car.s=-102-(k?k*178-96:0)-this.traffic()*10
+          const gap=space/count
+          car.s=-102-gap*(k+.28*this.traffic())
           car.wantsTurn=car.wantsTurn&&!!r.links[1]
-          car.v=k?35*car.ratio:0
+          car.v=k?Math.min(35,(gap-SPACE)*.85)*car.ratio:0
           car.road=r
           car.turn=car.s>SPLIT && car.wantsTurn
           r.lanes[+car.turn].push(car)
@@ -94,11 +103,13 @@ export class City{
     }
   }
   get hour(){return wrap(this.start+this.t/(this.practice?60:3600))}
-  vehicle(){
-    const roll=this.traffic()
-    return {id:++this.id,paint:Math.floor(this.traffic()*12),kind:roll<.12?2:roll<.42?1:0,
-      ratio:.87+this.traffic()*.13,route:rng(Math.floor(this.traffic()*1e9)),
-      wantsTurn:this.traffic()<.26,turn:false,v:0,crash:0,fromRight:false}
+  vehicle(event=false){
+    if(!event)this.arrived++
+    const random=event?this.eventCars:this.traffic
+    const roll=random()
+    return {born:this.t,event,blocks:event?Infinity:1+Math.floor(-Math.log(1-this.destinations())*1.6),id:++this.id,paint:Math.floor(random()*12),kind:roll<.12?2:roll<.42?1:0,
+      ratio:.87+random()*.13,route:rng(Math.floor(random()*1e9)),
+      wantsTurn:random()<.26,turn:false,v:0,crash:0,fromRight:false}
   }
   addPerson(n){
     const arms=n.arms.filter(Boolean)
@@ -107,7 +118,7 @@ export class City{
     n.people.push({side,sign,y:-sign*(53+index*8),s:sign===1?-74:-83,
       colour:Math.floor(this.walk()*6),moving:false,pace:7.7+this.walk()*1.5})
   }
-  signals(rules){
+  signals(rules,profile){
     for(const n of this.nodes){
       n.age+=DT
       if(n.age+1e-6>=phaseLength(n,rules)){
@@ -118,7 +129,7 @@ export class City{
           n.age=0
         }
       }
-      if(this.walk()<DT*.095&&n.people.length<16)this.addPerson(n)
+      if(this.walk()<DT*(.088*profile[0]+(campus(n)?.11*profile[2]:0))&&n.people.length<16)this.addPerson(n)
       for(let i=n.people.length-1;i>=0;i--){
         const p=n.people[i]
         if(n.phase===4&&n.age<.1&&!p.moving){
@@ -143,24 +154,29 @@ export class City{
   step(rules){
     this.t+=DT
     this.stopped=0
-    this.signals(rules)
     const demandNow=rates(this.hour)
+    this.signals(rules,demandNow)
     this.respond()
     this.patrol.update(this,rules.limits,DT)
     const transfers=[]
     for(const r of this.roads){
       const [main,right]=r.lanes
-      if(r.entry){
-        if(this.traffic()<DT*.58*demandNow[r.d%2])r.pending.push(this.vehicle())
-        if(r.pending.length&&(!main.length||main.at(-1).s>=-r.length+SPACE)){
+      r.queued=0
+      if(r.source){
+        // Arrivals are drawn independently of queues and patrol activity.
+        // Interior sources model trips from driveways. Through traffic has priority.
+        if(this.arrivals()<DT*r.source*demandFor(r,demandNow))r.pending.push(this.vehicle())
+        const start=-r.length+(r.entry?0:CLEAR)
+        if(r.pending.length&&!r.reservations&&(!main.length||main.at(-1).s>=start+SPACE)){
           const car=r.pending.shift()
-          car.s=-r.length
+          car.s=start
           car.road=r
           car.wantsTurn=car.wantsTurn&&!!r.links[1]
-          car.v=cruise(car,rules)
+          car.v=main.length?Math.min(cruise(car,rules),Math.max(0,main.at(-1).s-start-SPACE)):cruise(car,rules)
           main.push(car)
         }
         this.stopped+=r.pending.length
+        r.queued=r.pending.length
       }
       for(let k=1;k>=0;k--){
         const lane=r.lanes[k]
@@ -203,20 +219,28 @@ export class City{
           car.s=gap<.05?limit:Math.min(limit,car.s+car.v*DT)
           if(splitting)car.s=Math.min(car.s,SPLIT)
           if(previous<=STOP&&car.s>STOP&&out)out.reservations++
-          if(car.v<1)this.stopped++
+          if(car.v<1&&!car.event){this.stopped++;r.queued++}
           if(car.s>=end){
             lane.splice(i--,1)
             transfers.push({car,out})
           }else leader=car
         }
       }
+      r.node.wait+=r.queued*DT
     }
     for(const {car,out} of transfers){
       if(!out){
-        this.cleared++
+        if(!car.event){this.cleared++;this.journey+=this.t-car.born}
         continue
       }
       out.reservations--
+      // Some trips end at a nearby driveway just beyond the junction.
+      // The number of blocks is drawn once, independently of player actions.
+      if(--car.blocks===0&&!out.exit){
+        this.cleared++
+        this.journey+=this.t-car.born
+        continue
+      }
       car.previous=car.s=CLEAR-out.length
       car.road=out
       car.fromRight=car.turn
@@ -227,14 +251,17 @@ export class City{
     this.wait+=this.stopped*DT
   }
   drill(preferred=1){
-    if(this.incident||!this.practice)return false
+    return this.practice&&this.collision(preferred,null,true)
+  }
+  collision(preferred,approach=null,drill=false){
+    if(this.incident)return false
     const options=[]
     for(const r of this.roads){
-      if(r.exit||this.patrol.cases.some(item=>item.r===r))continue
+      if(r.exit||(approach?r!==approach:this.patrol.cases.some(item=>item.r===r)))continue
       const lane=r.lanes[0]
       for(let i=1;i<lane.length;i++){
         const a=lane[i-1],b=lane[i]
-        if(a.s>STOP-1||a.s< -310||b.s< -370||a.s-b.s>102)continue
+        if(a.event||b.event||a.s>STOP-1||a.s< -310||b.s< -370||a.s-b.s>102)continue
         options.push({a,b,r,score:(r.node.id===preferred?500:0)-(a.s-b.s)+this.chance()*15})
       }
     }
@@ -245,11 +272,11 @@ export class City{
     a.impact=b.impact=0
     if(b.s>SPLIT)b.wantsTurn=false
     a.v=b.v=0
-    this.incident={r,a,b,start:this.t,s:a.s-12,initial:b.s}
+    if(!drill)this.crashes++
+    this.incident={r,a,b,drill,start:this.t,s:a.s-12,initial:b.s}
     return true
   }
   respond(){
-    if(!this.practice)return
     const incident=this.incident
     if(incident){
       const age=this.t-incident.start
@@ -267,7 +294,7 @@ export class City{
         this.nextCrash=this.t+360+this.chance()*540
       }
     }else if(this.t>=this.nextCrash){
-      if(!this.drill(Math.floor(this.chance()*this.nodes.length)))this.nextCrash=this.t+12
+      if(!this.collision(Math.floor(this.chance()*this.nodes.length)))this.nextCrash=this.t+12
     }
   }
 }

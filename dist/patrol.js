@@ -1,4 +1,4 @@
-// Practice events use a separate clock and random stream. Each case owns
+// Dispatch events use a separate clock and random stream. Each case owns
 // one approach and may temporarily use its outside lane to pass traffic.
 const smooth=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t))
 const mix=(a,b,t)=>a+(b-a)*t
@@ -9,6 +9,7 @@ export class Patrol{
     this.cases=[]
     this.misses=[]
     this.stops=0
+    this.caught=0
     this.wrong=0
     this.escaped=0
     this.notice=''
@@ -20,24 +21,24 @@ export class Patrol{
     this.notice=msg
     this.until=city.t+8
   }
-  spawn(city,count,preferred=-1){
-    if(!city.practice||this.cases.length)return 0
+  spawn(city,count,preferred=-1,scheduled=false){
+    if((!city.practice&&!scheduled)||this.cases.some(item=>!item.finished))return 0
     const roads=city.roads.filter(r=>!r.exit&&r.length>2050&&r!==city.incident?.r)
-    const candidates=roads.map(r=>({r,rank:this.random()+(r.node.id===preferred?4:0)+(r.lanes[0].length>1?.6:0)}))
+    const candidates=roads.map(r=>({r,rank:this.random()+(r.node.id===preferred?4:0)+(city.practice&&r.lanes[0].length>1?.6:0)}))
     for(const {r} of candidates.sort((a,b)=>b.rank-a.rank)){
-      if(this.cases.length>=count)break
+      if(this.cases.filter(item=>!item.finished).length>=count)break
       if(this.cases.some(item=>item.r.node===r.node))continue
       // Enter the outside lane behind a real vehicle where possible.
       const start=Math.max(-r.length+245,-4650)
       const ahead=r.lanes[0].findLast(c=>c.s>start+100&&c.s< -1600)
-      const car=city.vehicle()
+      const car=city.vehicle(true)
       Object.assign(car,{road:r,s:ahead?ahead.s-92:start,v:49,kind:0,turn:false,wantsTurn:false,
         paint:this.cases.length?9:1,ratio:1.27+this.random()*.13,offset:33})
-      const item={r,car,started:city.t,inside:false,changed:city.t,merges:0,passes:0,lead:ahead}
+      const item={r,car,scheduled,started:city.t,inside:false,changed:city.t,merges:0,passes:0,lead:ahead}
       car.case=item
       this.cases.push(item)
     }
-    this.next=city.t+180+this.random()*150
+    this.next=city.practice?city.t+180+this.random()*150:city.t<120?165:Infinity
     return this.cases.length
   }
   // Outside-lane cars are advanced here. Once merged they are part of the
@@ -49,7 +50,7 @@ export class Patrol{
     item.inside=false
   }
   report(city,id){
-    if(!city.practice||city.t<this.cooldown||!city.nodes[id]||!this.active.length)return null
+    if(city.t<this.cooldown||!city.nodes[id]||!this.active.length)return null
     const item=this.active.find(e=>e.r.node.id===id)
     if(!item){
       const r=city.nodes[id].roads.filter(Boolean).sort((a,b)=>b.length-a.length)[0]
@@ -69,11 +70,18 @@ export class Patrol{
     this.tell(city,'Unit dispatched to #'+(id+1)+' · '+item.r.name)
     return {r:item.r,match:true,car:item.car}
   }
+  miss(city,item,limits){
+    this.escaped++
+    const r=item.r
+    // In a timed round an ignored driver can cause a pile-up on the
+    // approach they used. A nearby pair of regular vehicles is required.
+    const crash=!city.practice&&(r.queued>=4||limits[r.name]>60)&&city.collision(r.node.id,r)
+    this.tell(city,(crash?'Crash after missed driver at #':'Driver missed near #')+(r.node.id+1))
+  }
   update(city,limits,dt){
-    if(!city.practice)return
     const t=city.t
     this.misses=this.misses.filter(m=>t-m.start<10)
-    if(t>=this.next&&!this.cases.length)this.spawn(city,this.random()<.32?2:1)
+    if(t>=this.next&&!this.cases.some(e=>!e.finished))this.spawn(city,city.practice&&this.random()<.32?2:1,-1,true)
     for(const item of this.cases){
       const {r,car}=item,lane=r.lanes[0]
       car.previous=car.s
@@ -86,6 +94,7 @@ export class Patrol{
         if(elapsed>=7&&!item.stopped){
           item.stopped=true
           this.stops++
+          if(item.scheduled)this.caught++
           this.tell(city,'Stopped at #'+(r.node.id+1)+' · '+this.stops+' successful stop'+(this.stops===1?'':'s'))
         }
         if(elapsed>=19)item.done=true
@@ -101,8 +110,7 @@ export class Patrol{
           car.v=Math.min(car.v,limits[r.name]/.72)
           item.done=true
           if(!item.finished){
-            this.escaped++
-            this.tell(city,'Driver missed near #'+(r.node.id+1))
+            this.miss(city,item,limits)
           }
           continue
         }
@@ -120,7 +128,7 @@ export class Patrol{
       const gap=lane.findIndex(c=>c.s<car.s)
       const index=gap<0?lane.length:gap
       const front=lane[index-1],rear=lane[index]
-      const safe=(!front||front.s-car.s>54)&&(!rear||car.s-rear.s>39)
+      const safe=(!front||front.s-car.s>35)&&(!rear||car.s-rear.s>32)
       const chasing=item.lead&&item.lead.road===r&&item.lead.s>=car.s
       if(item.lead&&!chasing){
         if(item.lead.road===r)item.passes++
@@ -133,11 +141,9 @@ export class Patrol{
         item.changed=t
         item.merges++
       }else if(!item.finished&&t-item.started>70){
-        // A solid queue can block re-entry. Let the event expire while the
-        // car waits for a gap. It cannot receive a second report.
-        item.finished=true
-        this.escaped++
-        this.tell(city,'Driver missed near #'+(r.node.id+1))
+        // A solid queue can block re-entry. The driver leaves via a driveway.
+        item.finished=item.done=true
+        this.miss(city,item,limits)
       }
     }
     this.cases=this.cases.filter(item=>!item.done)
