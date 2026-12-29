@@ -63,7 +63,14 @@ console.log('8 AM, 40 s greens and two catches',result(player,base),'Trips',play
 for(const c of [player,base])assert(Math.abs(c.nodes.reduce((sum,n)=>sum+n.wait,0)-c.wait)<.01)
 const csv=experimentCSV(player,base,other,plan).trim().split('\r\n')
 assert.equal(csv.length,51)
-assert(csv.every(line=>line.split('","').length===19))
+assert(csv.every(line=>line.split('","').length===20))
+assert(csv[0].endsWith('"lane_changes_for_traffic"'))
+for(const [i,m] of [[1,player],[26,base]]){
+  const changes=row=>Number(row.split('"').at(-2))
+  assert(changes(csv[i])>0)
+  assert.equal(changes(csv[i]),m.queueChanges)
+  assert.equal(changes(csv[i]),csv.slice(i+1,i+25).reduce((sum,row)=>sum+changes(row),0))
+}
 assert(csv[1].includes('"player","network"'))
 assert(csv[26].includes('"default","network"'))
 assert(csv[2].includes('"University Ave W","40"'))

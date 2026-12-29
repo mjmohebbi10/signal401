@@ -44,17 +44,17 @@ export function busiest(city,rules){
 export function experimentCSV(city,base,settings,original){
   const columns=['mode','start_hour','elapsed_s','plan','area','junction','name',
     'stopped_car_s','score','trips_finished','mean_finished_trip_s','crossings',
-    'crashes','drivers_caught','axis_1','green_1_s_at_export','axis_2','green_2_s_at_export','limits_kmh_at_export']
+    'crashes','drivers_caught','axis_1','green_1_s_at_export','axis_2','green_2_s_at_export','limits_kmh_at_export','lane_changes_for_traffic']
   const rows=[columns]
   for(const [label,m,rules] of [['player',city,settings],['default',base,original]]){
     const run=[m.practice?'practice':'challenge',m.start,m.t.toFixed(2),label]
     rows.push([...run,'network','','Waterloo simulation',m.wait.toFixed(2),result(m,base).score,
-      m.cleared,m.cleared?(m.journey/m.cleared).toFixed(2):'',m.crossed,m.crashes,m.patrol.caught,'','','','',''])
+      m.cleared,m.cleared?(m.journey/m.cleared).toFixed(2):'',m.crossed,m.crashes,m.patrol.caught,'','','','','',m.queueChanges])
     for(const n of m.nodes){
       const axes=n.id===19?['Ring Rd spur','Ring Rd loop']:n.axes
       const g=rules.greens[n.id]
       rows.push([...run,'junction',n.id+1,n.name,n.wait.toFixed(2),'','','','','','',
-        axes[0],g[0],axes[1],g[1],n.streets.map(name=>name+' '+rules.limits[name]).join(' / ')])
+        axes[0],g[0],axes[1],g[1],n.streets.map(name=>name+' '+rules.limits[name]).join(' / '),n.queueChanges])
     }
   }
   return rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n'
