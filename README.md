@@ -4,6 +4,12 @@ Can changing signal timing reduce the time drivers spend stopped across a networ
 
 Signal 401 is a browser game centred on the University of Waterloo in Ontario. The 3.24 × 2.67 km map contains 24 playable junctions and 51 links spanning about 25.2 km of roads. The network includes University Avenue, Ring Road, Columbia Street, Phillip Street and the streets around Wilfrid Laurier University. Use UW campus for an overview or select a numbered intersection to see its signals. You can change signal timings independently or apply the same plan everywhere. Click a car to follow it, or drag and zoom to watch a whole corridor. The clock menu changes demand and lighting. In practice an hour passes each simulated minute.
 
+## Watching a lane change
+
+Choose **Evening rush · 5 PM**. Zoom in on University Avenue West at Phillip Street. Watch the two lanes as the queue grows at a red light. A driver with a clearer lane beside them can signal and move over. Click a car to see its speed and the direction of its lane change.
+
+Open **Score details** to compare lane changes caused by traffic with the default plan. The CSV column `lane_changes_for_traffic` records these moves on each junction’s approaches and across the network. Moves to get ready for a turn and reckless drivers’ manoeuvres are excluded. The count does not award points. Check whether shorter queues actually saved time and helped more people complete their trips.
+
 ## Testing a speed limit
 
 Choose a street under Speed limit, or click its label on the map. Changing the slider adjusts both directions of that street across every junction. Apply citywide copies the setting to all 17 named corridors. When a car turns, it follows the destination street’s limit.
@@ -14,7 +20,7 @@ Changing the limit briefly displays speed tags. Enable Live speeds to keep them 
 
 Press **Police** to report a driver in practice or a challenge. In practice, choose **Start two-driver drill** for a pair of simultaneous incidents at 1× speed. Follow an amber marker and read the approaching junction number. Open Police, choose the matching intersection and send a patrol car. The simulation pauses while you make the selection. Report the second driver separately. A wrong location sends a patrol to that approach and locks new reports for nine simulation seconds. This is an in-game action with no external calls.
 
-[dist/patrol.js](dist/patrol.js) schedules the first practice event after 45–90 simulated seconds. Later events are spaced 3–5½ simulated minutes apart. Each event has a 32% chance of involving two drivers on different approaches. They aim for 127–140% of the game speed limit, pass using the outside lane and cut back into a gap. Unreported drivers merge back into traffic or leave via a driveway if there is no safe gap. The dispatch record tracks active drivers, stops, missed drivers and false calls until restart. The five-minute challenge schedules two individual cases. In a challenge, a missed driver can cause a crash if a close pair of vehicles is present and at least four cars are waiting on that approach or its limit exceeds 60 km/h.
+[dist/patrol.js](dist/patrol.js) schedules the first practice event after 45–90 simulated seconds. Overnight, automatic practice events wait until 5:30 AM. Later events are spaced 3–5½ simulated minutes apart. Each event has a 32% chance of involving two drivers on different approaches. They aim for 127–140% of the game speed limit, accept shorter gaps and can pass in either lane. Unreported drivers slow down and continue with regular traffic. The dispatch record tracks active drivers, stops, missed drivers and false calls until restart. The five-minute challenge schedules two individual cases. In a challenge, a missed driver can cause a crash if a close pair of vehicles is present and at least four cars are waiting on that approach or its limit exceeds 60 km/h.
 
 ## Running locally
 
@@ -32,6 +38,7 @@ node patrol.test.mjs
 node scoring.test.mjs
 node demand.test.mjs
 node turns.test.mjs
+node lanes.test.mjs
 ```
 
 ## Five-minute challenge
@@ -58,11 +65,11 @@ Worse waiting and trip results lose points at the same rates. Each component rou
 
 The CSV contains a network total and 24 junction rows per plan. Junction waiting times sum to the network total. Use the network rows for citywide comparisons. Settings are a snapshot at export or at the end of the round, so keep them fixed during controlled trials. One car waiting for a second adds one car-second. Waiting includes vehicles moving below 0.72 km/h and pending arrivals. Ordinary trips finish at a local destination just beyond a junction or when vehicles leave the map. Average trip time covers completed trips only, with the clock starting at arrival or at the beginning of the run for existing traffic. A lower average can reflect a change in the mix of trips completed. Check completed trips and total waiting together.
 
-Run `node experiment.mjs > morning-rush.csv` to reproduce the [sample trial](morning-rush.csv). The file has three plans. Two runs dispatch immediately for both drivers and differ only in green time. The third is the in-game default with no calls. With enforcement held constant, 40-second greens completed 100 more trips and saved about 93 minutes of combined stopped time relative to 30-second greens. Mean time among completed trips fell from 107.6 to 105.4 seconds. Pedestrian crossings fell from 961 to 794, a trade-off worth exploring.
+Run `node experiment.mjs > morning-rush.csv` to reproduce the [sample trial](morning-rush.csv). The file has three plans. Two runs dispatch immediately for both drivers and differ only in green time. The third is the in-game default with no calls. With enforcement held constant, 40-second greens completed 58 more trips and saved about 74 minutes of combined stopped time relative to 30-second greens. Mean time among completed trips fell from 108.0 to 105.8 seconds. Pedestrian crossings fell from 963 to 800, a trade-off worth exploring.
 
 ## Comparing roads and time periods
 
-Choose a street under Speed limit to see the number of vehicles on that entire street in both directions. Click the score for the network total. Counts include moving and stopped vehicles on the map and exclude pending arrivals. Select 10 PM, 11 PM, midnight or 2 AM to start with lighter night traffic. A continuous run can have more cars than a fresh preset because earlier trips and queues still need time to clear.
+Choose a street under Speed limit to see the number of vehicles on that entire street in both directions. Click the score for the network total. Counts include moving and stopped vehicles on the map and exclude pending arrivals. Try the clock presets to compare traffic and lighting. A fresh practice run starts with 309 cars at noon, 1,185 at 5 PM and 30 by 10 PM. Starts between midnight and 5 AM have only a handful of cars across the entire map. A continuous run can have more cars than a fresh preset because earlier trips and queues still need time to clear.
 
 The weekday model assigns each street a typical flow, a commuter increase and a local school contribution. The rates are gameplay estimates in vehicles per hour per direction. They are not field counts. For initial traffic, expected vehicle count equals approach flow multiplied by estimated travel and signal time. This puts more cars on longer stretches of similar streets. Longer blocks also receive more local trips. Through drivers favour arterials at turns. Ring Road has modest campus demand even on its long sections, and campus trips end after a loop segment. Practice anticipates changes in rush demand to account for the accelerated clock. The five-minute challenge uses the selected time directly.
 
@@ -73,13 +80,16 @@ The City of Waterloo’s Transportation Master Plan modelled weekday peak contro
 ## How it works
 
 - **dist/simulation.js** advances the simulation in steps of 0.05 seconds. Five map units equal one metre. Vehicles target 87–100% of the posted limit and slow for queues and turns.
-- **dist/art.js** draws the neighbourhood and vehicle bodies. **dist/view.js** draws movement, lighting, responders, the camera and the minimap.
-- **dist/demand.js** interpolates a synthetic weekday schedule for main roads and side streets, with extra morning arrivals near UW, Laurier and Waterloo Collegiate. Long arterial links receive the strongest commuter surge. Switching presets also changes initial traffic and foot traffic. At night demand falls and reaches its minimum near dawn.
+- **dist/art.js** draws the neighbourhood and vehicle bodies. **dist/view.js** draws traffic, responders and the minimap. **dist/daylight.js** blends peach at sunrise, clear midday light, gold at 5 PM and a coral and violet sunset. Try 6 AM and 6:30 PM to see shadows cast in opposite directions. The lighting follows a fixed game day, independent of the season.
+- **dist/demand.js** interpolates a synthetic weekday schedule for main roads and side streets, with extra morning arrivals near UW, Laurier and Waterloo Collegiate. Long arterial links receive the strongest commuter surge. Switching presets also changes initial traffic and foot traffic. Demand is lowest between midnight and 5 AM.
 - **dist/game.js** connects the controls to the simulation and runs the comparison alongside the player. **dist/performance.js** calculates scores, ranks queues and exports paired CSV data.
 - **scoring.test.mjs** checks scoring limits, fair arrivals, school and rush demand, a winning trial and the CSV totals. **patrol.test.mjs** checks dispatch, passing and stop behaviour.
+- **lanes.test.mjs** checks both directions, unsafe gaps, fast traffic approaching from behind, parallel travel through junctions and lighting transitions. **demand.test.mjs** checks street volumes in fresh starts and continuous overnight runs.
 - **test.mjs** checks four extended runs, lane spacing, signal clearance, scheduled incidents, cleanup and benchmark reproducibility.
 
-Each junction alternates greens on its two local axes, with amber and clearance after each. A protected 17-second pedestrian interval follows. Vehicles choose a through, left or right path where those roads exist. A left-turning vehicle signals from the inside lane and yields to opposing traffic. A queued left turn can get a five-second advance green while the opposing signal stays red. Through drivers can pass waiting left turns in the outside lane and merge after the junction. The scorecard counts completed left turns. Sync copies green durations and preserves different starting phases.
+Each junction alternates greens on its two local axes, with amber and clearance after each. A protected 17-second pedestrian interval follows. Vehicles choose a through, left or right path where those roads exist. A left-turning vehicle signals from the inside lane and yields to opposing traffic. A queued left turn can get a five-second advance green while the opposing signal stays red. Through drivers keep their lane across the intersection. The scorecard counts completed left turns. Sync copies green durations and preserves different starting phases.
+
+**dist/lanes.js** compares the queues and space ahead in both lanes. Drivers check the gap and closing speed both ahead and behind. Normal lane changes take 1.65 seconds. The driver occupies the new lane and keeps space in the old lane until clear. Drivers wait eight seconds before switching again for traffic. Drivers preparing to turn can move sooner if there is room. If there is no safe gap before the crosswalk, they continue straight where possible.
 
 Practice incidents are staged events involving two vehicles close together, independent of driver speed. The first can happen after 5–13 simulation minutes. Later incidents are scheduled 6–15 simulation minutes after clearance, subject to finding a suitable pair. A drill triggers the same event on demand. Responders use a simplified approach along the curb. Challenge crashes use the missed-driver conditions described above.
 
