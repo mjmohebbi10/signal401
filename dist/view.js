@@ -59,6 +59,7 @@ export class View{
     c.setTransform(sx,0,0,sy,0,0)
     c.drawImage(this.map.mini,0,0,W,H)
     for(const n of m.nodes){
+      if(this.hotspots?.includes(n.id))dot(c,n.x,n.y,210,'#ff9747')
       dot(c,n.x,n.y,112,'#182633')
       dot(c,n.x,n.y,n.id===selected?133:72,n.id===selected?'#56fac2':'#e2ede9')
     }

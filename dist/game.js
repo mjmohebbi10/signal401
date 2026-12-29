@@ -1,4 +1,5 @@
 import {carStreet,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
+import {busiest,result,goal,experimentCSV} from './performance.js'
 import {View} from './view.js'
 const $=id=>document.getElementById(id)
 const shapes={
@@ -26,22 +27,26 @@ const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+shapes[
 for(const i of document.querySelectorAll('[data-icon]'))i.innerHTML=icon(i.dataset.icon)
 const canvas=$('city'),view=new View(canvas,$('mini'))
 let city=new City(8),rules=defaults(),selected=0,running=true,rate=1,challenge=false,finished=false
-let elapsed=0,last=performance.now(),baseline=0,daylight=true
+let elapsed=0,last=performance.now(),baseline=new City(8),daylight=true
+const original=defaults()
+let finalRules=null
 const mobile=()=>window.innerWidth<=760
 const value=(id,txt)=>{if($(id).textContent!==String(txt))$(id).textContent=txt}
 const fmt=n=>Math.round(n).toLocaleString('en-CA')
 function dialog(title,html){
+  $('replay').hidden=true
   value('heading',title);$('info').innerHTML=html;$('modal').showModal()
+  $('modal').scrollTop=0
 }
 $('dismiss').onclick=$('ok').onclick=()=>$('modal').close()
 $('help').onclick=()=>dialog('How to play',`
-<p><b>Keep Waterloo moving.</b> The 24 junctions around the University of Waterloo share traffic. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
+<p><b>Keep Waterloo moving.</b> Tap the score for a live comparison with default traffic. Open Traffic tips to jump to the longest queues around the University of Waterloo. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
 <p><b>Set a street limit.</b> Choose a street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to every simulated street. Live speeds keeps the km/h labels on. A car at 50 km/h covers about 139 metres in ten simulated seconds. Cars accelerate over time and brake for queues, signals and turns.</p>
 <p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars use the outside lane for right turns.</p>
-<p><b>Police dispatch.</b> In practice, look for amber exclamation marks. Follow a weaving driver, note the junction ahead, then choose Police and report that junction. A wrong call ties up dispatch for nine seconds. Use the two-driver drill to try it immediately.</p>
-<p><b>Practice.</b> Change the clock to jump to a time of day. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
-<p><b>Challenge.</b> Beat the default street limits and 30-second green plan on the same five minutes of traffic. Incidents are disabled and the clock runs at simulation time. Time selection returns to practice.</p>
+<p><b>Police dispatch.</b> Look for amber exclamation marks in both modes. Follow a weaving driver, note the junction ahead, then choose Police and report that junction. A wrong call ties up dispatch for nine seconds. Try a two-driver drill in practice.</p>
+<p><b>Practice.</b> Changing the clock starts fresh traffic and a new score while keeping your rules. Major roads fill up at rush hour. Watch for morning arrivals near UW, Laurier and Waterloo Collegiate. Night is quieter and dawn is quietest. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
+<p><b>Challenge.</b> In five minutes, cut waiting by at least 0.5% and finish at least as many trips as the default plan. Catch at least one driver and avoid crashes. Two reckless drivers appear during the round. A missed driver can cause a crash near a queue or on streets set above 60 km/h. Changing the time ends the round.</p>
 <p>The map uses simplified <a target="_blank" href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> geometry in Waterloo, Ontario. The <a href="waterloo.js" download>adapted map data</a> is available under the ODbL. Traffic, speed settings, lanes, signals and emergency events are simulated. Smaller streets are shown for context.</p>`)
 for(const n of city.nodes)$('junction').add(new Option((n.id+1)+' · '+n.name,n.id))
 let axis=0
@@ -134,30 +139,24 @@ function play(state){
   $('pause').setAttribute('aria-label',running?'Pause':'Resume')
 }
 function restart(run){
-  challenge=run;finished=false
+  challenge=run;finished=false;finalRules=null
   $('fold').childNodes[1].textContent='Traffic controls'
-  city=new City(+$('period').value,!run,Math.floor(Math.random()*4294967296))
+  const seed=run?401:Math.floor(Math.random()*4294967296)
+  city=new City(+$('period').value,!run,seed)
+  baseline=new City(city.start,!run,seed)
+  tipAt=-1
+  $('panel').scrollTop=0
   elapsed=0
   play(true)
   $('drill').hidden=run
-  $('police').hidden=run
-  if(run){
-    const base=new City(city.start,false),set=defaults()
-    for(let k=0;k<300/DT;k++)base.step(set)
-    baseline=base.wait
-    value('goal','Beat '+fmt(baseline)+' car-seconds of stopped time across town.')
-  }else{
-    value('mode','Practice')
-    value('goal','Keep cars moving and give pedestrians time to cross.')
-  }
+  value('target',run?'5 min · Beat default':'Beat the default lights')
+  value('mode',run?'Challenge':'Practice')
+  value('goal',mission)
   $('start').querySelector('span').textContent=run?'End challenge':'Start 5-min challenge'
   select(selected)
   if(mobile())fold(true)
 }
-$('period').onchange=()=>{
-  if(challenge)restart(false)
-  else city.start=+$('period').value-city.t/60%24
-}
+$('period').onchange=()=>restart(false)
 $('mapToggle').onclick=()=>{
   const expanded=$('minimap').classList.toggle('shown')
   $('mapToggle').setAttribute('aria-expanded',String(expanded))
@@ -169,14 +168,115 @@ document.querySelectorAll('.rate').forEach(btn=>btn.onclick=()=>{
   document.querySelector('.rate.active').classList.remove('active')
   btn.classList.add('active');rate=parseInt(btn.textContent)
 })
+function waitChange(pct){
+  if(Math.abs(pct)<.05)return '0.0%'
+  return (pct>0?'−':'+')+Math.abs(pct).toFixed(1)+'%'
+}
+const seconds=n=>fmt(n)+' s'
+const average=m=>m.cleared?(m.journey/m.cleared).toFixed(1)+' s':'—'
+const signed=n=>n<0?'− '+Math.abs(n):'+ '+n
+const mission=$('goal').textContent
+const studies='https://www.waterloo.ca/media/pdjhzetv/waterloo-tmp-working-papers.pdf#page='
+function report(end=false){
+  const a=result(city,baseline)
+  const rows=[
+    ['Score',a.score+'/100',result(baseline,baseline).score+'/100'],
+    ['Time stopped',seconds(city.wait),seconds(baseline.wait)],
+    ['Trips finished',fmt(city.cleared),fmt(baseline.cleared)],
+    ['Avg. trip time¹',average(city),average(baseline)],
+    ['Crashes',city.crashes,baseline.crashes],
+    ['Drivers caught',city.patrol.caught,baseline.patrol.caught]
+  ]
+  const next=[]
+  if(a.pct<goal)next.push('cut total waiting by at least '+goal+'%')
+  if(city.cleared<baseline.cleared)next.push('finish '+fmt(baseline.cleared-city.cleared)+' more trips')
+  if(city.crashes)next.push('avoid crashes')
+  if(!city.patrol.caught)next.push('catch a reckless driver')
+  const title=end?(a.won?'Challenge won!':'Round complete'):'Your score'
+  const summary=end?(a.won?'You met every goal!':'Next time, '+next.join(', ')+'.'):mission
+  const difference=Math.abs(a.saved)<.5?'Total waiting matches the default plan.':fmt(Math.abs(a.saved))+' seconds '+(a.saved>0?'saved':'added')+' across town ('+waitChange(a.pct)+' waiting).'
+  dialog(title+' · '+a.score+'/100',`
+  <p>${summary}</p>
+  <p class="formula">50 start ${signed(a.traffic)} wait ${signed(a.trips)} trips ${signed(a.catches)} catches ${signed(a.safety)} crashes</p>
+  <p class="difference">${difference}</p>
+  <table class="compare"><thead><tr><th>After ${seconds(city.t)}</th><th>You</th><th>Default</th></tr></thead><tbody>${rows.map(([name,you,base])=>'<tr><th>'+name+'</th><td>'+you+'</td><td>'+base+'</td></tr>').join('')}</tbody></table>
+  <div class="exports"><button id="downloadCSV">Download CSV</button><button id="copyResults">Copy for spreadsheet</button></div>
+  <label id="rawResults" hidden>Select all the text below and copy it into your spreadsheet.<textarea id="resultsText" readonly rows="4"></textarea></label>
+  <p class="detailText">The same traffic runs alongside yours with 30-second greens, default limits and no police calls. Each second a car waits adds one second to the total, including cars waiting to enter.</p>
+  <p class="detailText">¹ Average time in the simulation for finished trips only. Trips already underway start timing when the round begins.</p>
+  <details open><summary>How to earn points</summary><p class="detailText">Start at 50. Every 1% less waiting earns 4 points. Every 1% more trips earns 1 point. Worse results cost the same. We round each to the nearest point, up to 20 for waiting and 10 for trips. Catch a driver for 10 points each, up to two. Each crash costs 10 points. Practice drills give no direct points or penalties.</p></details>
+  <details open><summary>Real Waterloo · King &amp; University</summary><p class="detailText">The City’s 2019 traffic model estimated <a href="${studies}81" target="_blank" rel="noopener">20.4 seconds in the morning</a> and <a href="${studies}106" target="_blank" rel="noopener">29.0 seconds in the evening</a> of peak signal delay per vehicle here. That includes slowing down and speeding up. Our score uses simulated stopped time across 24 junctions. The 50-point starting score is a game rule.</p></details>`)
+  $('replay').hidden=!end
+  const csv=experimentCSV(city,baseline,finalRules||rules,original)
+  $('copyResults').onclick=async()=>{
+    // Quoted CSV fields in this fixed schema never contain tabs or line breaks.
+    const data=csv.trim().split('\r\n').map(row=>row.slice(1,-1).split('","').join('\t')).join('\n')
+    try{
+      await navigator.clipboard.writeText(data)
+      value('copyResults','Copied 50 rows')
+    }catch{
+      $('rawResults').hidden=false
+      $('resultsText').value=data
+      $('resultsText').focus()
+      $('resultsText').select()
+    }
+  }
+  $('downloadCSV').onclick=()=>{
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
+    link.download='signal401-'+(challenge?'challenge':'practice')+'-'+city.start+'h-'+Math.round(city.t)+'s.csv'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+  }
+}
+$('scoreCard').onclick=()=>report(finished)
+$('replay').onclick=()=>{$('modal').close();restart(true)}
+$('tips').onclick=()=>{
+  const list=busiest(city,rules)
+  dialog('Traffic tips',`<p>${list[0].total<4?'Roads look clear. Here are the longest queues right now.':'These junctions have the most cars waiting. Pick one to adjust its lights.'}</p>
+    ${list.map(x=>`<button class="hotspot" data-id="${x.target}"><strong>#${x.id+1} · ${x.name}</strong>
+    <span>${x.total} waiting · ${x.heavy} on ${x.street}${x.school?' · '+x.school+' arrivals':''}</span>
+    <small>${x.tip}</small><b>View junction #${x.target+1} ›</b></button>`).join('')}
+    <p class="detailText">${$('all').checked?'Sync all lights is on. Turn it off to adjust just one junction.':'Try one change at a time. Check the score to see whether the whole city benefits.'}</p>`)
+  for(const btn of $('info').querySelectorAll('[data-id]'))btn.onclick=()=>{
+    $('modal').close()
+    const id=Number(btn.dataset.id)
+    fold(false)
+    view.zoom=Math.max(view.zoom,.56)
+    select(id)
+    $('panel').scrollTop=0
+  }
+}
+let tipAt=-1
+function dashboard(){
+  const a=result(city,baseline)
+  value('score',a.score)
+  $('scoreCard').setAttribute('aria-label','Score and baseline details, '+a.score+' out of 100')
+  $('scoreRing').style.setProperty('--total',a.score+'%')
+  value('vsWait',waitChange(a.pct))
+  $('vsWait').classList.toggle('better',a.pct>=.05)
+  $('vsWait').classList.toggle('worse',a.pct<=-.05)
+  value('caught',city.patrol.caught)
+  value('crashes',city.crashes)
+  $('crashes').classList.toggle('worse',city.crashes>0)
+  if(city.t>=tipAt){
+    const list=busiest(city,rules)
+    const top=list[0]
+    value('hot',top.total>=4?'#'+(top.id+1)+' · '+top.total+' waiting':'Roads clear')
+    view.hotspots=list.filter(x=>x.total>=4).map(x=>x.id)
+    tipAt=city.t+1
+  }
+}
 function finish(){
-  play(false);finished=true
+  play(false);finished=true;finalRules=structuredClone(rules)
   $('fold').childNodes[1].textContent='Traffic controls'
-  const diff=baseline-city.wait
-  const title=Math.abs(diff)<.1?'Tied with the baseline':diff>0?'Baseline beaten!':'Try another signal plan'
-  dialog(title,'<p>You recorded <b>'+fmt(city.wait)+' car-seconds</b> of stopped time against '+fmt(baseline)+' for the default plan.</p><p>'+fmt(city.cleared)+' trips finished and '+fmt(city.crossed)+' pedestrians crossed. Your stopped time was '+(Math.abs(diff)*100/baseline).toFixed(1)+'% '+(diff>=0?'below':'above')+' the baseline.</p>')
+  report(true)
   value('mode','Round complete')
-  value('goal','Your time was '+fmt(city.wait)+' s. The baseline was '+fmt(baseline)+' s.')
+  const a=result(city,baseline)
+  value('target',a.won?'Challenge won!':'Round complete')
+  value('goal','Score '+a.score+'/100 · '+waitChange(a.pct)+' waiting vs default. Tap the score to review.')
   $('start').querySelector('span').textContent='Play again'
 }
 function focusIncident(){
@@ -299,7 +399,7 @@ function nextDriver(){
   return list[(i+1)%list.length]
 }
 $('police').onclick=()=>{
-  if(challenge)return
+  if(finished){report(true);return}
   const patrol=city.patrol,active=patrol.active.length
   value('activeCount',active)
   value('wins',patrol.stops)
@@ -309,12 +409,12 @@ $('police').onclick=()=>{
   const responding=patrol.cases.find(e=>e.sent)
   const following=patrol.active.some(e=>e.car===view.follow)
   $('callForm').hidden=!active||cooldown>0
-  $('training').hidden=!!patrol.cases.length
+  $('training').hidden=challenge||!!patrol.cases.length
   $('locate').hidden=!active&&!responding
   $('locate').querySelector('span').textContent=!active?'Watch patrol':following&&active>1?'Find next driver':following?'Return to driver':'Find driver'
   $('location').value=''
   $('sendUnit').disabled=true
-  value('dispatchCopy',active?(cooldown>0?'A patrol is checking the last report. Dispatch reopens in '+cooldown+' simulation seconds.':'Find the amber marker, follow the car and check the junction ahead. Report one location per call.'):responding?'A patrol is handling your report. Follow the unit to watch the stop.':'No active reports. Reckless drivers are rare. Try a drill to practise spotting two drivers in different areas.')
+  value('dispatchCopy',active?(cooldown>0?'A patrol is checking the last report. Dispatch reopens in '+cooldown+' simulation seconds.':'Find the amber marker, follow the car and check the junction ahead. Report one location per call.'):responding?'A patrol is handling your report. Follow the unit to watch the stop.':challenge?'No active reports. Watch for amber alerts and report the approaching junction.':'No active reports. Reckless drivers are rare. Try a drill to practise spotting two drivers in different areas.')
   $('dispatch').showModal()
 }
 $('cancelPolice').onclick=()=>$('dispatch').close()
@@ -352,11 +452,12 @@ function patrolStatus(){
   $('wanted').hidden=!active
   value('wanted',active)
   const notice=patrol.until>city.t?patrol.notice:''
-  $('bulletin').hidden=challenge||(!notice&&!active)
+  $('bulletin').hidden=finished||(!notice&&!active)
   value('news',notice||(active===1?'Reckless driver · Locate':active+' reckless drivers · Locate'))
 }
 const pad=n=>String(n).padStart(2,'0')
 function stats(){
+  dashboard()
   const n=city.nodes[selected],hour=city.hour
   value('clock',(Math.floor(hour)%12||12)+':'+pad(Math.floor(hour*60)%60)+(hour>=12?' PM':' AM'))
   const day=hour>=6&&hour<19.5
@@ -376,12 +477,13 @@ function stats(){
     const t=Math.max(0,Math.ceil(300-city.t-1e-6))
     const timer=Math.floor(t/60)+':'+pad(t%60)
     value('mode','Challenge · '+timer)
+    value('target',timer+' · Cut wait 0.5%')
     $('fold').childNodes[1].textContent='Controls · '+timer
   }
   $('event').hidden=!city.incident
   if(city.incident){
     const age=city.t-city.incident.start
-    value('detail','Junction '+(city.incident.r.node.id+1)+' · '+(age<11?'Crash reported':age<36?'Responders on scene':'Road reopened'))
+    value('detail',(city.incident.drill?'Drill · #':'Junction ')+(city.incident.r.node.id+1)+' · '+(age<11?'Crash reported':age<36?'Responders on scene':'Road reopened'))
   }
   const drillName=city.incident?'Find crash':'Crash drill'
   if($('drill').lastChild.textContent!==drillName)$('drill').lastChild.textContent=drillName
@@ -405,6 +507,7 @@ function frame(now){
   while(elapsed>=DT){
     elapsed-=DT
     city.step(rules)
+    baseline.step(original)
     if(challenge&&city.t>=300-.00001){finish();elapsed=0;break}
   }
   view.draw(city,selected,elapsed/DT);stats()

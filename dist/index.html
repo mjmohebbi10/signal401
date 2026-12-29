@@ -21,6 +21,17 @@
   <button id="help" title="How to play" aria-label="How to play"><i data-icon="help"></i><span>How to play</span></button>
   </div>
 </header>
+<section id="dashboard" aria-label="Mission and live score">
+  <button id="scoreCard" aria-label="Score and baseline details" title="Compare your results with the default lights">
+    <span id="scoreRing"><span><b id="score">50</b><small>SCORE</small></span></span>
+    <span id="objective"><strong id="target">Beat the default lights</strong><span>Cut wait by 0.5% · Match trips · No crashes · Catch a reckless driver</span></span>
+    <span class="readout"><b id="vsWait">0.0%</b>Wait vs default</span>
+    <span class="readout"><b id="crashes">0</b>Crashes</span>
+    <span class="readout"><b id="caught">0</b>Caught</span>
+    <span id="details">Score details ›</span>
+  </button>
+  <button id="tips" title="Find the three busiest junctions"><i data-icon="queue"></i><span>Traffic tips<small id="hot"></small></span><span>›</span></button>
+</section>
 <main>
   <canvas id="city" tabindex="0" aria-label="Waterloo, Ontario. Drag to pan, scroll to zoom, select a junction or car. Arrow keys move the map."></canvas>
   <aside class="panel" id="panel">
@@ -45,7 +56,7 @@
       <div id="actual"></div>
       <div class="mission">
         <div class="line"><b id="mode">Practice</b><button id="drill" title="Simulate a collision in practice"><i data-icon="hazard"></i>Crash drill</button></div>
-        <p id="goal">Keep cars moving and give pedestrians time to cross.</p>
+        <p id="goal">Cut waiting by 0.5% and finish at least as many trips as the default plan. Avoid crashes and catch a reckless driver.</p>
         <button id="start"><i data-icon="flag"></i><span>Start 5-min challenge</span></button>
       </div>
     </div>
@@ -90,6 +101,7 @@
 <dialog id="modal" class="panel">
   <div class="line"><h2 id="heading">How to play</h2><button id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
   <div id="info"></div>
+  <button id="replay" hidden>Retry with these settings</button>
   <button id="ok">Back to the city</button>
 </dialog>
 <script type="module" src="game.js"></script>
