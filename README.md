@@ -4,6 +4,12 @@ Can changing signal timing reduce the time drivers spend stopped across a networ
 
 Signal 401 is a browser game set in a fictional Ontario neighbourhood. Six intersections share vehicles. You can change signal timings independently or apply the same plan everywhere. Click a car to follow it, or drag and zoom to watch a whole corridor. The clock menu changes demand and lighting. In practice an hour passes each simulated minute.
 
+## Testing a speed limit
+
+Choose a street under Speed limit, or click its label on the map. Changing the slider adjusts both directions of that street across every junction. Apply citywide copies the setting to all five roads. When a car turns, it follows the destination street’s limit.
+
+The temporary speed tags report actual speeds. Fastest shows the fastest vehicle anywhere on the selected street, including cars outside the camera view. Select a single car to track its current speed and the limit together. Drivers accelerate and brake gradually, so they may briefly exceed a newly lowered limit. A higher limit will have little effect in a queue.
+
 ## Running locally
 
 Serve the dist directory with a static server. For example, run this from the project directory and open http://127.0.0.1:8087/ in your browser.
