@@ -6,11 +6,11 @@ Signal 401 is a browser game centred on the University of Waterloo in Ontario. T
 
 ## Playing against the AI
 
-Choose **AI mode** to watch all 24 signals respond to traffic. Pick a junction to see the two queue counts and green times. The second city uses fixed 30-second greens. **Details** compares their stopped time, completed trips and crossings. The clock advances an hour per simulation minute in this mode.
+Choose **AI mode** to watch all 24 signals respond to traffic. Pick a junction to see the two queue counts and green times. The second city uses fixed 30-second greens. **Score details** compares their stopped time, completed trips and crossings. Police dispatch and crash drills are available while the AI runs the lights. The clock advances an hour per simulation minute in this mode.
 
 Choose **vs AI** for a five-minute duel. Pick your start time and opponent. Change the green times while you play, or pause to plan your next move. Both cities start with the same vehicles, incoming trip requests, signal phases and speed limits. The player's signals and the opponent's signals run independently. Both clocks advance in real time at 1×. Police events and random incidents are disabled for both cities. **Manual** keeps the original practice and scored challenge, including dispatch.
 
-The winner has the fewest total stopped car-seconds, rounded to whole seconds. Completed trips break a tie. The result is a draw if both totals match. Open the comparison to jump to the junctions with the biggest differences. A CSV export includes the controller and green times at the moment of export. The points column is blank for AI comparisons.
+The winner has the fewest total stopped car-seconds, rounded to whole seconds. Completed trips break a tie. The result is a draw if both totals match. Open the comparison to jump to the junctions with the biggest differences. A CSV export includes the controller and green times at the moment of export. Each network row includes its score against fixed 30-second greens. Duels run a third city with those fixed lights and the same speed limits for this comparison.
 
 | Level | How the controller chooses green times |
 | --- | --- |
@@ -62,6 +62,14 @@ node lanes.test.mjs
 node adaptive.test.mjs
 ```
 
+## Live score
+
+The score starts at 50. **Wait vs default** shows stopped car-seconds for your plan (or the AI in AI mode) followed by the fixed plan. “Even” means the waits match. The two totals can increase together while you use identical settings. Change a green time and let traffic respond to see a gap.
+
+In practice and AI mode, points for waiting, trips, crashes and catches use the most recent 60 simulation seconds. Earlier than that, the game compares the time played so far. Crashes and Caught on the scoreboard, the totals in the report and the event counts in CSV keep the full run. The score column records the live score at export. Timed games count the entire round. Pausing freezes both cities and their scoring windows.
+
+In every mode, flow tracks the share of vehicle time spent moving over the latest 10 simulation seconds. It includes cars waiting to enter. The contribution grows from zero to full weight during the first 10 seconds. With no traffic, flow contributes zero. The day and night demand curves affect points through the actual movement and queues.
+
 ## Five-minute challenge
 
 Save at least 0.5% of the time cars spend stopped, finish at least as many trips as the default plan, prevent crashes and catch at least one reckless driver. Click the score to compare results at the same instant. Open **Traffic tips** for the three largest queues. An orange ring marks each busy junction on the minimap. If the next block is full, the tip links to the downstream junction.
@@ -71,12 +79,13 @@ Both runs start with the same weekday traffic. Independent random streams keep i
 | Component | Points |
 | --- | --- |
 | Starting score | 50 |
+| Flow | ±1 per 5 percentage points above or below 50% moving, up to ±10 |
 | Less waiting relative to default | +4 per 1%, up to 20 |
 | More trips relative to default | +1 per 1%, up to 10 |
 | Successful police stops | +10 each, up to 20 |
 | Crashes | −10 each |
 
-Worse waiting and trip results lose points at the same rates. Each component rounds to whole points. The score stays between 0 and 100. With zero reference trips, trip points start at zero. The comparison plan can lose points for crashes. Manual practice drills do not earn catches or incur crash penalties, though they can change queues.
+Worse waiting and trip results lose points at the same rates. Each component rounds to whole points. The score stays between 0 and 100. With zero reference trips, trip points start at zero. The comparison plan can lose points for crashes. Practice drills count. A crash is counted once when the collision starts. A correct police report earns a catch when the stop is confirmed seven simulation seconds later. A false call earns no catch.
 
 ## First experiment
 
@@ -103,7 +112,7 @@ The City of Waterloo’s Transportation Master Plan modelled weekday peak contro
 - **dist/simulation.js** advances the simulation in steps of 0.05 seconds. Five map units equal one metre. Vehicles target 87–100% of the posted limit and slow for queues and turns.
 - **dist/art.js** draws the neighbourhood and vehicle bodies. **dist/view.js** draws traffic, responders and the minimap. **dist/daylight.js** and **dist/sky.js** blend an orange sunrise, clear midday light and a pink and violet sunset that lasts from 5 to 7 PM. Try 6 AM and 6:30 PM to see shadows cast in opposite directions. The lighting follows a fixed game day, independent of the season.
 - **dist/demand.js** interpolates a synthetic weekday schedule for main roads and side streets, with extra morning arrivals near UW, Laurier and Waterloo Collegiate. Long arterial links receive the strongest commuter surge. Switching presets also changes initial traffic and foot traffic. Demand is lowest between midnight and 5 AM.
-- **dist/game.js** connects the controls to the simulation and runs the comparison alongside the player. **dist/performance.js** calculates scores, ranks queues and exports paired CSV data.
+- **dist/game.js** connects the controls to the simulation and runs the comparison alongside the player. **dist/live.js** stores a bounded history of the last minute of simulation time. **dist/performance.js** calculates scores, ranks queues and exports paired CSV data.
 - **scoring.test.mjs** checks scoring limits, fair arrivals, school and rush demand, a winning trial and the CSV totals. **patrol.test.mjs** checks dispatch, passing and stop behaviour.
 - **adaptive.test.mjs** checks opposing queues, green limits, equal demand, pedestrian clearance, wins and ties, all five levels at 5 PM, and Hacker adapting after a completed round.
 - **lanes.test.mjs** checks both directions, unsafe gaps, fast traffic approaching from behind, parallel travel through junctions and lighting transitions. **demand.test.mjs** checks street volumes in fresh starts and continuous overnight runs.
