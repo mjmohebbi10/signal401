@@ -1,4 +1,4 @@
-import {carStreet,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
+import {carStreet,turningLeft,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
 import {busiest,result,goal,experimentCSV} from './performance.js'
 import {View} from './view.js'
 const $=id=>document.getElementById(id)
@@ -43,9 +43,9 @@ $('help').onclick=()=>dialog('How to play',`
 <p><b>Keep Waterloo moving.</b> Tap the score for a live comparison with default traffic. Open Traffic tips to jump to the longest queues around the University of Waterloo. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
 <p><b>Set a street limit.</b> Choose a street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to every simulated street. Live speeds keeps the km/h labels on. A car at 50 km/h covers about 139 metres in ten simulated seconds. Cars accelerate over time and brake for queues, signals and turns.</p>
-<p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars use the outside lane for right turns.</p>
+<p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars turn right from the outside lane. Left turns use the inside lane. Through cars can pass a waiting driver in the outside lane. Look for the amber blinker. Drivers wait for a gap or a short advance green, with opposing traffic held at red.</p>
 <p><b>Police dispatch.</b> Look for amber exclamation marks in both modes. Follow a weaving driver, note the junction ahead, then choose Police and report that junction. A wrong call ties up dispatch for nine seconds. Try a two-driver drill in practice.</p>
-<p><b>Practice.</b> Changing the clock starts fresh traffic and a new score while keeping your rules. Major roads fill up at rush hour. Watch for morning arrivals near UW, Laurier and Waterloo Collegiate. Night is quieter and dawn is quietest. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
+<p><b>Practice.</b> Changing the clock starts fresh traffic and a new score while keeping your rules. Major roads fill up at rush hour. Watch for morning arrivals near UW, Laurier and Waterloo Collegiate. Long main roads carry more cars. Ring Road mainly serves campus trips. Side streets quiet down after the evening rush and have few cars by 10 PM. Select a street to see its car count in both directions. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
 <p><b>Challenge.</b> In five minutes, cut waiting by at least 0.5% and finish at least as many trips as the default plan. Catch at least one driver and avoid crashes. Two reckless drivers appear during the round. A missed driver can cause a crash near a queue or on streets set above 60 km/h. Changing the time ends the round.</p>
 <p>The map uses simplified <a target="_blank" href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> geometry in Waterloo, Ontario. The <a href="waterloo.js" download>adapted map data</a> is available under the ODbL. Traffic, speed settings, lanes, signals and emergency events are simulated. Smaller streets are shown for context.</p>`)
 for(const n of city.nodes)$('junction').add(new Option((n.id+1)+' · '+n.name,n.id))
@@ -181,6 +181,8 @@ function report(end=false){
   const a=result(city,baseline)
   const rows=[
     ['Score',a.score+'/100',result(baseline,baseline).score+'/100'],
+    ['Cars on roads',fmt(city.onRoad),fmt(baseline.onRoad)],
+    ['Left turns',fmt(city.leftTurns),fmt(baseline.leftTurns)],
     ['Time stopped',seconds(city.wait),seconds(baseline.wait)],
     ['Trips finished',fmt(city.cleared),fmt(baseline.cleared)],
     ['Avg. trip time¹',average(city),average(baseline)],
@@ -465,7 +467,7 @@ function stats(){
   value('count',fmt(city.cleared));value('queue',fmt(city.stopped))
   value('crossed',fmt(city.crossed));value('delay',fmt(city.wait)+' s')
   const state=Math.max(signal(n,0),signal(n,1))
-  value('phase',[n.id===19?'Ring Rd spur':n.axes[0],state?'Amber':'All red',n.id===19?'Ring Rd loop':n.axes[1],state?'Amber':'All red','Pedestrians'][n.phase])
+  value('phase',n.advance!=null?'Advance · '+n.roads[n.advance].name:[n.id===19?'Ring Rd spur':n.axes[0],state?'Amber':'All red',n.id===19?'Ring Rd loop':n.axes[1],state?'Amber':'All red','Pedestrians'][n.phase])
   value('timer',Math.max(0,Math.ceil(phaseLength(n,rules)-n.age-.00001))+' s')
   if($('lamps').dataset.state!==String(state)){
     $('lamps').dataset.state=state
@@ -491,7 +493,7 @@ function stats(){
   if(view.follow){
     const name=carStreet(view.follow)
     const item=view.follow.case
-    const heading=item&&!item.sent?'Toward #'+(item.r.node.id+1)+' · ':''
+    const heading=item&&!item.sent?'Toward #'+(item.r.node.id+1)+' · ':turningLeft(view.follow)&&view.follow.s>-320?'Left turn · ':view.follow.turn&&!view.follow.bypass?'Right turn · ':''
     $('follow').querySelector('span').textContent=heading+name+' · '+Math.round(kmh(view.follow.v))+' km/h · '+(view.follow.v/5).toFixed(1)+' m/s · Limit '+rules.limits[name]
   }
   const metres=[500,200,100,50,20,10,5].find(d=>d*5*view.zoom<=126)||5
@@ -499,7 +501,7 @@ function stats(){
   $('scale').style.width=metres*5*view.zoom+'px'
   patrolStatus()
   const peak=view.peak
-  value('actual',peak<0?'No cars on '+street():('Fastest on '+street()+' · '+Math.round(kmh(peak))+' km/h'))
+  value('actual',peak<0?'No cars on '+street():(view.streetCount+(view.streetCount===1?' car':' cars')+' on '+street()+' · Fastest '+Math.round(kmh(peak))+' km/h'))
 }
 function frame(now){
   if(running&&!$('modal').open&&!$('dispatch').open)elapsed+=Math.min(.25,(now-last)/1000)*rate

@@ -1,4 +1,4 @@
-import {carStreet,kmh,W,H,local,position,signal,clamp,smooth,mix} from './simulation.js'
+import {carStreet,turningLeft,kmh,W,H,local,position,signal,clamp,smooth,mix} from './simulation.js'
 import {edges,sample,roadPosition} from './network.js'
 import {buildMap,box,dot,line,glow,vehicle} from './art.js'
 
@@ -110,6 +110,7 @@ export class View{
     this.targets=[]
     this.tags=[]
     this.peak=-1
+    this.streetCount=0
     const displaySpeeds=this.showSpeeds||performance.now()<this.showUntil
     const readings=[]
     if(displaySpeeds){
@@ -135,11 +136,11 @@ export class View{
         c.translate(-24,0)
         if(z<.43){
           dot(c,-75,56,5/z,'#142331')
-          dot(c,-75,56,3.3/z,['#ff6653','#ffc444','#51ffc1'][signal(n,d%2)])
+          dot(c,-75,56,3.3/z,['#ff6653','#ffc444','#51ffc1'][signal(n,d%2,d)])
           c.restore()
           continue
         }
-        const state=signal(n,d%2)
+        const state=signal(n,d%2,d)
         box(c,-94,47,39,15,'#12202b',4)
         for(let j=0;j<3;j++){
           const x=-86+j*12,color=['#ff4f48','#ffb838','#52ffab'][j]
@@ -154,7 +155,7 @@ export class View{
     }
     for(const p of cars){
       const onStreet=carStreet(p.car)===this.street
-      if(onStreet)this.peak=Math.max(this.peak,p.car.v)
+      if(onStreet){this.streetCount++;this.peak=Math.max(this.peak,p.car.v)}
       if(!visible(p.x,p.y,90))continue
       if(displaySpeeds&&onStreet&&!p.car.crash&&p!==followed)readings.push(p)
       const car=p.car
@@ -170,7 +171,10 @@ export class View{
       const carScale=Math.max(1,.39/z)
       c.scale(carScale,carScale)
       vehicle(c,car.paint,car.kind,car.v<4,dark)
-      if(car.turn&&Math.floor(m.t*2)%2){dot(c,-9,5,1.9,'#ffc43d');glow(c,-9,5,7,'#ffa920b0')}
+      if((car.turn&&!car.bypass||turningLeft(car)&&car.s>-320)&&Math.floor(m.t*2)%2){
+        const y=car.turn?5:-5
+        for(const x of [-9,9]){dot(c,x,y,2.2,'#ffcd42');glow(c,x,y,7,'#ffa920c0')}
+      }
       c.restore()
       this.targets.push(p)
     }
