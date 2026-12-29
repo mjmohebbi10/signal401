@@ -1,4 +1,5 @@
-import {carStreet,kmh,W,H,xs,ys,streets,avenues,local,position,signal,clamp,smooth,mix} from './simulation.js'
+import {carStreet,kmh,W,H,local,position,signal,clamp,smooth,mix} from './simulation.js'
+import {edges,sample,roadPosition} from './network.js'
 import {buildMap,box,dot,line,glow,vehicle} from './art.js'
 
 export class View{
@@ -6,8 +7,17 @@ export class View{
     this.canvas=canvas
     this.c=canvas.getContext('2d',{alpha:false})
     this.mini=mini
-    this.camera={x:1170,y:520}
+    this.camera={x:W/2,y:H/2}
     this.map=buildMap()
+    this.labels=[]
+    for(const e of edges){
+      const count=Math.max(1,Math.round(e.length/900))
+      for(let i=0;i<count;i++){
+        const p=sample(e,e.length*(i+.5)/count)
+        const key=(i<count/2?e.a:e.b)??e.a??e.b
+        this.labels.push({...p,street:e.name,junction:Math.floor(key/10),length:e.length,index:i})
+      }
+    }
     this.targets=[]
     this.follow=null
     this.tags=[]
@@ -20,7 +30,7 @@ export class View{
     this.canvas.width=Math.round(width*this.dpr)
     this.canvas.height=Math.round(height*this.dpr)
     this.min=Math.max(width/W,height/H)
-    this.defaultZoom=Math.max(this.min,clamp(width/1250,.83,1.35))
+    this.defaultZoom=Math.max(this.min,clamp(width/4450,.235,.41))
     this.adjust()
   }
   get offset(){return this.w>760&&!document.querySelector('aside').classList.contains('collapsed')?145:0}
@@ -45,22 +55,22 @@ export class View{
     this.camera.x+=p.x-q.x;this.camera.y+=p.y-q.y;this.adjust()
   }
   miniMap(m,selected){
-    const c=this.mini.getContext('2d'),sx=360/W,sy=214/H
+    const c=this.mini.getContext('2d'),sx=this.mini.width/W,sy=this.mini.height/H
     c.setTransform(sx,0,0,sy,0,0)
-    box(c,0,0,W,H,'#30483f')
-    for(let x=30;x<W;x+=110)for(let y=30;y<H;y+=96)box(c,x,y,90,74,'#69807759',9)
-    for(let x of xs)box(c,x-27,0,54,H,'#a1b6b1')
-    for(let y of ys)box(c,0,y-27,W,54,'#a1b6b1')
-    for(let n of m.nodes){
-      dot(c,n.x,n.y,50,'#142535')
-      dot(c,n.x,n.y,32,n.id===selected?'#56fac2':'#e2ede9')
+    c.drawImage(this.map.mini,0,0,W,H)
+    for(const n of m.nodes){
+      dot(c,n.x,n.y,112,'#182633')
+      dot(c,n.x,n.y,n.id===selected?133:72,n.id===selected?'#56fac2':'#e2ede9')
     }
+    c.font='bold 790px Arial';c.textAlign='center';c.lineWidth=155
+    c.strokeStyle='#203733';c.strokeText('UW',5700,9070)
+    c.fillStyle='#ffdf74';c.fillText('UW',5700,9070)
     const {x,y}=this.world(0,0),w=this.w/this.zoom,h=this.h/this.zoom
-    box(c,x,y,w,h,'#bafae221')
-    c.lineWidth=14;c.strokeStyle='#80fdd5';c.strokeRect(x,y,w,h)
+    box(c,x,y,w,h,'#bafae237')
+    c.lineWidth=105;c.strokeStyle='#80fdd5';c.strokeRect(x,y,w,h)
     if(m.incident){
       const p=position(m.incident.a)
-      dot(c,p.x,p.y,45,'#ff7258')
+      dot(c,p.x,p.y,190,'#ff7258')
     }
   }
   draw(m,selected,blend=1){
@@ -68,14 +78,14 @@ export class View{
     const cars=[]
     for(const r of m.roads)for(const lane of r.lanes)for(const car of lane)
       cars.push({car,...position(car,blend)})
-    for(const e of m.exits)cars.push({...e,x:mix(e.px,e.x,blend),y:mix(e.py,e.y,blend)})
+
     const followed=this.follow&&cars.find(p=>p.car===this.follow)
     if(followed)this.move(followed.x,followed.y)
     else this.follow=null
     const origin=this.world(0,0)
     const visible=(x,y,r=55)=>x>origin.x-r&&y>origin.y-r&&x<origin.x+w/z+r&&y<origin.y+h/z+r
     c.setTransform(z*dpr,0,0,z*dpr,-origin.x*z*dpr,-origin.y*z*dpr)
-    c.drawImage(this.map.bg,0,0,W,H)
+    this.map.draw(c,origin,w,h,z,dpr)
     const hour=m.hour,dark=1-smooth((hour-5)/2.75)*smooth((20.5-hour)/3)
     const warmth=Math.max(0,1-Math.min(Math.abs(hour-6.35),Math.abs(hour-18.8))/1.7)
     if(warmth)box(c,0,0,W,H,'rgba(255,151,56,'+warmth*.22+')')
@@ -83,7 +93,7 @@ export class View{
       box(c,0,0,W,H,'rgba(5,16,49,'+dark*.76+')')
       c.save();c.globalAlpha=dark;c.globalCompositeOperation='screen'
       for(const [x,y,w] of this.map.windows)if(visible(x,y))box(c,x,y,w,4,'#ffd885cc')
-      for(const [x,y] of this.map.lights)if(visible(x,y,90)){
+      for(const [x,y] of this.map.lights)if(z>.14&&visible(x,y,90)){
         glow(c,x,y,81,'#ffcb663e');glow(c,x,y,23,'#ffe1a378');dot(c,x,y,2.6,'#fff2b9')
       }
       c.restore()
@@ -91,18 +101,17 @@ export class View{
     this.targets=[]
     this.tags=[]
     this.peak=-1
-    const displaySpeeds=performance.now()<this.showUntil
+    const displaySpeeds=this.showSpeeds||performance.now()<this.showUntil
     const readings=[]
     if(displaySpeeds){
-      const x=streets.indexOf(this.street),y=avenues.indexOf(this.street)
-      if(x>=0)box(c,xs[x]-44,0,88,H,'#62f3be21')
-      if(y>=0)box(c,0,ys[y]-44,W,88,'#62f3be21')
+      c.strokeStyle='#62f3be38';c.lineWidth=87
+      for(const r of this.map.roads)if(r.edge.name===this.street)c.stroke(r.path)
     }
     for(const n of m.nodes){
-      if(!visible(n.x,n.y,180))continue
+      if(z<.145||!visible(n.x,n.y,180))continue
       for(const person of n.people){
         const p=local(n,person.side,person.s,person.y)
-        c.save();c.translate(p.x,p.y);c.rotate(p.a+(person.sign<0?Math.PI:0));c.scale(1.25,1.25)
+        c.save();c.translate(p.x,p.y);c.rotate(p.a+(person.sign<0?Math.PI:0));c.scale(Math.max(1.25,.7/z),Math.max(1.25,.7/z))
         const step=person.moving?Math.sin(m.t*12+person.pace)*1.9:0
         dot(c,2,2,4,'#10202a66')
         dot(c,0,0,3.7,'#24333e')
@@ -112,8 +121,15 @@ export class View{
         dot(c,-.4,-.4,1.7,person.colour%2?'#362725':'#553625')
         c.restore()
       }
-      for(let d=0;d<4;d++){
-        c.save();c.translate(n.x,n.y);c.rotate(d*Math.PI/2)
+      for(const {d,angle} of n.arms.filter(Boolean)){
+        c.save();c.translate(n.x,n.y);c.rotate(angle)
+        c.translate(-24,0)
+        if(z<.43){
+          dot(c,-75,56,5/z,'#142331')
+          dot(c,-75,56,3.3/z,['#ff6653','#ffc444','#51ffc1'][signal(n,d%2)])
+          c.restore()
+          continue
+        }
         const state=signal(n,d%2)
         box(c,-94,47,39,15,'#12202b',4)
         for(let j=0;j<3;j++){
@@ -137,6 +153,13 @@ export class View{
       if(p===followed){
         c.strokeStyle='#63ffcd';c.lineWidth=2/z;c.beginPath();c.arc(0,0,20,0,7);c.stroke()
       }
+      if(z<.15){
+        box(c,-2.6/z,-1.4/z,5.2/z,2.8/z,car.v<1?'#ffb293':'#f4f6fb',1/z)
+        c.restore()
+        continue
+      }
+      const carScale=Math.max(1,.39/z)
+      c.scale(carScale,carScale)
       vehicle(c,car.paint,car.kind,car.v<4,dark)
       if(car.turn&&Math.floor(m.t*2)%2){dot(c,-9,5,1.9,'#ffc43d');glow(c,-9,5,7,'#ffa920b0')}
       c.restore()
@@ -144,40 +167,85 @@ export class View{
     }
     if(m.incident)this.emergency(m,dark)
     // Labels have a fixed screen size so they stay readable at every zoom.
-    const label=(x,y,street,junction,axis)=>{
-      const angle=axis?-Math.PI/2:0
-      const active=street===this.street
-      const str=street+' · '+this.limits[street]
-      if(!visible(x,y,45))return
+    const occupied=[]
+    const space=(x,y,w,h)=>{
+      if(occupied.some(v=>Math.abs(x-v.x)<(v.w+w)/2+4&&Math.abs(y-v.y)<(v.h+h)/2+4))return false
+      occupied.push({x,y,w,h});return true
+    }
+    for(const n of m.nodes){
+      const dist=clamp(83*z,17,90)
+      const x=n.x+dist/z,y=n.y-dist/z
+      if(!visible(x,y,30/z))continue
+      const active=selected===n.id,small=z<.15&&!active
+      if(!space(x*z,y*z,small?12:31,small?12:31)&&!active)continue
+      c.save();c.translate(x,y);c.scale(1/z,1/z)
+      if(small){
+        dot(c,0,0,5,'#182939');dot(c,0,0,3,'#eafaf4')
+      }else{
+        line(c,[0,0,-dist,dist],'#0d223699',1.5)
+        dot(c,0,1,16,'#10203a55');dot(c,0,0,15,active?'#112339':'#f8f7ed')
+        dot(c,0,0,13,active?'#67efbf':'#182939')
+        c.font='bold 13px Arial';c.textAlign='center';c.textBaseline='middle'
+        c.fillStyle=active?'#102938':'white';c.fillText(n.id+1,0,.7)
+      }
+      c.restore()
+      this.targets.push({node:n,x,y})
+    }
+    // Landmark positions follow the campus building footprints and park areas.
+    const pois=[
+      [1216,1834,'University of Waterloo',0],[2472,1479,'Wilfrid Laurier University',0],
+      [2154,2282,'Waterloo Park',0],[615,858,'Research + Technology Park',0],
+      [1396,1436,'ION · University of Waterloo',.13],
+      [1138,1661,'Mathematics & Computer',.19],[1273,1927,'Dana Porter Library',.24],
+      [1028,1691,'Student Life Centre',.31],[1501,1556,'Pearl Sullivan Engineering',.22],
+      [1454,1574,'Engineering 5',.46],[1561,1555,'Engineering 6',.41],
+      [1517,1795,'Carl A. Pollock Hall',.22],[1436,1970,'South Campus Hall',.28],
+      [989,1791,'Strauss Lake',.25],[1131,2235,'Laurel Lake',.25],[2417,2324,'Silver Lake',.2],
+      [2120,1722,'Waterloo College Hall',.25],[2333,1323,'Lazaridis Hall',.23],
+      [1426,1792,'Engineering 2',.41],[1789,1863,'Claudette Millar Hall',.23],
+      [1120,1749,'Quantum Nano Centre',.35],[773,1539,'Federation Hall',.22],
+      [998,1241,'Optometry & Vision Science',.26],[2279,842,'Waterloo Collegiate',.19]
+    ]
+    for(const [u,v,str,min] of pois){
+      const x=u*5,y=v*5
+      if(z<min||!visible(x,y,10))continue
+      c.save();c.translate(x,y);c.scale(1/z,1/z)
+      c.font=min?'600 12px Arial':'bold 15px Arial'
+      const width=c.measureText(str).width+16
+      if(space(x*z,y*z,width,21)){
+        c.textAlign='center';c.textBaseline='middle'
+        c.strokeStyle=dark>.5?'#0d2034':'#ffffffe8';c.lineWidth=3.5;c.lineJoin='round'
+        c.strokeText(str,0,0);c.fillStyle=dark>.5?'#fff':min?'#384956':'#15354a';c.fillText(str,0,0)
+      }
+      c.restore()
+    }
+    for(const p of this.labels){
+      const {x,y,street,junction}=p
+      if(!visible(x,y,10)||p.length*z<125||this.tags.some(t=>t.street===street&&Math.hypot(x-t.x,y-t.y)*z<340))continue
+      const a=Math.atan2(Math.sin(p.a),Math.cos(p.a))
+      const angle=Math.abs(a)>Math.PI/2?a+Math.PI:a
+      const active=street===this.street,str=street+' · '+this.limits[street]
       c.save();c.translate(x,y);c.rotate(angle);c.scale(1/z,1/z)
       c.font='600 12px Arial';c.textAlign='center';c.textBaseline='middle'
       const width=c.measureText(str).width+16
-      this.tags.push({street,junction,axis,x,y,w:axis?21:width,h:axis?width:21})
-      box(c,-width/2,-10,width,20,active?'#145448f5':'#172435dc',6)
-      c.fillStyle='#f6f9fc';c.fillText(str,0,1);c.restore()
-    }
-    for(const [i,x] of xs.entries())for(let y of [287,790,1320])label(x,y,streets[i],i+(y>790?3:0),1)
-    for(const [i,y] of ys.entries())for(let x of [245,840,1500,2095])label(x,y,avenues[i],i*3+(x<840?0:x>1500?2:1),0)
-    for(const n of m.nodes){
-      if(!visible(n.x,n.y,155))continue
-      const x=n.x+81,y=n.y-84,isActive=selected===n.id
-      c.save();c.translate(x,y);c.scale(1/z,1/z)
-      const color=isActive?'#67efbf':'#182939'
-      dot(c,0,1,17,'#10203a55');dot(c,0,0,16,isActive?'#112339':'#f8f7ed')
-      dot(c,0,0,14,color)
-      c.font='bold 14px Arial';c.textAlign='center';c.textBaseline='middle'
-      c.fillStyle=isActive?'#102938':'white';c.fillText(n.id+1,0,.7)
+      const w=Math.abs(Math.cos(a))*width+Math.abs(Math.sin(a))*21
+      const h=Math.abs(Math.sin(a))*width+Math.abs(Math.cos(a))*21
+      if(space(x*z,y*z,w,h)){
+        this.tags.push({street,junction,x,y,w:width,h:21,angle})
+        box(c,-width/2,-10,width,20,active?'#145448f5':'#172435df',6)
+        c.fillStyle='#f6f9fc';c.fillText(str,0,1)
+      }
       c.restore()
-      this.targets.push({node:n,x,y})
     }
     // Offset the readout to the right side of the car, clear of the lanes.
     const badges=[]
     for(const p of readings.sort((a,b)=>b.car.v-a.car.v)){
-      const x=p.x-Math.sin(p.a)*64/z,y=p.y+Math.cos(p.a)*64/z
-      if(badges.some(b=>Math.abs(x-b.x)*z<72&&Math.abs(y-b.y)*z<28))continue
+      const shift=Math.max(64/z,66)
+      const x=p.x-Math.sin(p.a)*shift,y=p.y+Math.cos(p.a)*shift
+      if(!visible(x,y,0)||!space(x*z,y*z,61,21)||badges.some(b=>Math.abs(x-b.x)*z<72&&Math.abs(y-b.y)*z<28))continue
       badges.push({x,y})
       c.save();c.translate(x,y);c.scale(1/z,1/z)
-      line(c,[0,0,Math.sin(p.a)*55,-Math.cos(p.a)*55],'#80ffdabc',1.5)
+      line(c,[0,0,Math.sin(p.a)*(shift*z-8),-Math.cos(p.a)*(shift*z-8)],'#80ffdabc',1.5)
       box(c,-30,-10,60,20,'#102835f5',6)
       c.font='bold 11px Arial';c.textAlign='center';c.textBaseline='middle'
       c.fillStyle='#85ffcf';c.fillText(Math.round(kmh(p.car.v))+' km/h',0,1)
@@ -189,7 +257,8 @@ export class View{
   emergency(m,dark){
     const {s,r,start}=m.incident,t=m.t-start,c=this.c
     const alpha=Math.min(1,(45-t)/5)
-    c.save();c.translate(r.node.x,r.node.y);c.rotate(r.d*Math.PI/2)
+    const at=roadPosition(r,s)
+    c.save();c.translate(at.x,at.y);c.rotate(at.a);c.translate(-s,0)
     if(t>.8&&t<36){
       for(let j=0;j<6;j++){
         const age=(t+j*.61)%3
@@ -200,13 +269,15 @@ export class View{
         box(c,x,8,6,6,'#cc4c21',1);dot(c,x+3,11,2,'#ffd998')
       }
     }
+    c.restore()
     for(let i=0;i<2;i++){
       const u=t-i*2
       if(u<0)continue
       const end=s+18-41*i,progress=smooth(u/9)
       const x=end-(1-progress)*430+smooth((t-36)/9)*410
       const y=47-3*progress
-      c.save();c.translate(x,y);c.globalAlpha=alpha
+      const path=roadPosition(r,Math.min(x,-28),y)
+      c.save();c.translate(path.x,path.y);c.rotate(path.a);c.globalAlpha=alpha
       vehicle(c,0,i?2:1,false,dark,i?'ambulance':'police')
       for(const side of [-1,1]){
         const flash=(Math.floor(t*6)+i)%2===(side===1?1:0)
@@ -216,11 +287,11 @@ export class View{
       }
       c.restore()
       if(t>12&&t<35){
+        c.save();c.translate(at.x,at.y);c.rotate(at.a);c.translate(-s,0)
         const f=smooth((t-12)/4)*smooth((35-t)/4)
         dot(c,end,39-17*f,4,i?'#f5fcff':'#1d334d')
-        box(c,end-4,38-17*f,8,2,'#baff5a');dot(c,end,38-17*f,2,'#674638')
+        box(c,end-4,38-17*f,8,2,'#baff5a');dot(c,end,38-17*f,2,'#674638');c.restore()
       }
     }
-    c.restore()
   }
 }

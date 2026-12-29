@@ -1,4 +1,4 @@
-import {carStreet,streetAt,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
+import {carStreet,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
 import {View} from './view.js'
 const $=id=>document.getElementById(id)
 const shapes={
@@ -24,7 +24,7 @@ const shapes={
 const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+shapes[name]+'"/></svg>'
 for(const i of document.querySelectorAll('[data-icon]'))i.innerHTML=icon(i.dataset.icon)
 const canvas=$('city'),view=new View(canvas,$('mini'))
-let city=new City(8),rules=defaults(),selected=1,running=true,rate=1,challenge=false,finished=false
+let city=new City(8),rules=defaults(),selected=0,running=true,rate=1,challenge=false,finished=false
 let elapsed=0,last=performance.now(),baseline=0,daylight=true
 const mobile=()=>window.innerWidth<=760
 const value=(id,txt)=>{if($(id).textContent!==String(txt))$(id).textContent=txt}
@@ -34,18 +34,18 @@ function dialog(title,html){
 }
 $('dismiss').onclick=$('ok').onclick=()=>$('modal').close()
 $('help').onclick=()=>dialog('How to play',`
-<p><b>Keep Waterloo moving.</b> The six intersections share traffic. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
+<p><b>Keep Waterloo moving.</b> The 24 junctions around the University of Waterloo share traffic. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
-<p><b>Set a street limit.</b> Choose either street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to all five streets. Speed tags show actual km/h. Cars accelerate over time and brake for queues, signals and turns.</p>
+<p><b>Set a street limit.</b> Choose a street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to every simulated street. Live speeds keeps the km/h labels on. A car at 50 km/h covers about 139 metres in ten simulated seconds. Cars accelerate over time and brake for queues, signals and turns.</p>
 <p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars use the outside lane for right turns.</p>
 <p><b>Practice.</b> Change the clock to jump to a time of day. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
-<p><b>Challenge.</b> Beat the default 50 km/h, 30-second green plan on the same five minutes of traffic. Incidents are disabled and the clock runs at simulation time. Time selection returns to practice.</p>
-<p>This fictional map is set in Waterloo, Ontario. Streets, traffic and emergency response are simulated for play.</p>`)
+<p><b>Challenge.</b> Beat the default street limits and 30-second green plan on the same five minutes of traffic. Incidents are disabled and the clock runs at simulation time. Time selection returns to practice.</p>
+<p>The map uses simplified <a target="_blank" href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> geometry in Waterloo, Ontario. The <a href="waterloo.js" download>adapted map data</a> is available under the ODbL. Traffic, speed settings, lanes, signals and emergency events are simulated. Smaller streets are shown for context.</p>`)
 for(const n of city.nodes)$('junction').add(new Option((n.id+1)+' · '+n.name,n.id))
 let axis=0
-const street=()=>streetAt(city.nodes[selected],axis)
+const street=()=>city.nodes[selected].streets[axis]
 function previewSpeed(){
-  view.showUntil=performance.now()+8500
+  view.showUntil=performance.now()+11000
 }
 function chooseStreet(d){
   axis=d
@@ -54,16 +54,22 @@ function chooseStreet(d){
 }
 $('east').onclick=()=>chooseStreet(0)
 $('north').onclick=()=>chooseStreet(1)
+$('third').onclick=()=>chooseStreet(2)
 $('citywide').onclick=()=>{
   for(const name in rules.limits)rules.limits[name]=rules.limits[street()]
   controls()
   previewSpeed()
 }
 function controls(){
+  const n=city.nodes[selected]
+  if(!street())axis=0
+  value('ewStreet',(n.id===19?'Ring Rd spur':n.axes[0])+' green')
+  value('nsStreet',(n.id===19?'Ring Rd loop':n.axes[1])+' green')
   view.street=street()
   view.limits=rules.limits
-  for(const [d,id] of ['east','north'].entries()){
-    value(id,streetAt(city.nodes[selected],d))
+  for(const [d,id] of ['east','north','third'].entries()){
+    $(id).hidden=!n.streets[d]
+    if(n.streets[d])value(id,n.streets[d])
     $(id).setAttribute('aria-pressed',d===axis)
   }
   $('limit').setAttribute('aria-label',street()+' speed limit')
@@ -82,6 +88,10 @@ function sync(){
   if($('all').checked)rules.greens=rules.greens.map(()=>[...rules.greens[selected]])
 }
 $('all').onchange=sync
+$('speeds').onchange=()=>{
+  view.showSpeeds=$('speeds').checked
+  view.showUntil=0
+}
 for(const id of ['limit','ew','ns'])$(id).oninput=()=>{
   if(id==='limit'){rules.limits[street()]=+$(id).value;previewSpeed()}
   else rules.greens[selected][id==='ew'?0:1]=+$(id).value
@@ -89,12 +99,22 @@ for(const id of ['limit','ew','ns'])$(id).oninput=()=>{
 }
 $('defaults').onclick=()=>{rules=defaults();controls()}
 function select(id,focus=true){
+  if(selected!==id)axis=0
   selected=id;controls()
   view.follow=null
   const n=city.nodes[id]
   if(focus)view.move(n.x,n.y)
 }
-$('junction').onchange=()=>select(+$('junction').value)
+$('junction').onchange=()=>{
+  view.zoom=Math.max(view.zoom,.48)
+  select(+$('junction').value)
+  if(mobile())fold(true)
+}
+$('campus').onclick=()=>{
+  view.follow=null
+  if(mobile())fold(true)
+  view.move(1375*5,1710*5,Math.max(view.min,Math.min((view.w-view.offset*2)/7300,view.h/6400)))
+}
 function layout(){
   view.resize()
   document.documentElement.style.setProperty('--middle',mobile()?'50%':'calc(50% + '+Math.min(view.offset,Math.max(0,window.innerWidth/2-280))+'px)')
@@ -173,7 +193,7 @@ $('drill').onclick=()=>{
 }
 $('plus').onclick=()=>view.zoomAt(1.25)
 $('minus').onclick=()=>view.zoomAt(.8)
-$('centre').onclick=()=>{view.zoom=view.defaultZoom;select(selected)}
+$('centre').onclick=()=>{view.zoom=Math.max(.72,view.defaultZoom);select(selected)}
 $('unfollow').onclick=()=>{view.follow=null}
 $('full').onclick=async()=>{
   try{
@@ -220,19 +240,19 @@ canvas.onpointerup=e=>{
   if(dragged||pointers.size)return
   const pt=relative(e),p=view.world(pt.x,pt.y)
   const dist=o=>Math.hypot(p.x-o.x,p.y-o.y)*view.zoom
-  const tag=view.tags.find(o=>Math.abs(p.x-o.x)*view.zoom<o.w/2&&Math.abs(p.y-o.y)*view.zoom<o.h/2)
+  const tag=view.tags.find(o=>Math.abs((p.x-o.x)*Math.cos(o.angle)+(p.y-o.y)*Math.sin(o.angle))*view.zoom<o.w/2&&Math.abs((p.y-o.y)*Math.cos(o.angle)-(p.x-o.x)*Math.sin(o.angle))*view.zoom<o.h/2)
   const hit=tag||view.targets.filter(o=>dist(o)<(o.node?22:Math.max(14*view.zoom,15))).sort((a,b)=>dist(a)-dist(b))[0]
-  if(hit?.node){select(hit.node.id);fold(false)}
+  if(hit?.node){fold(false);view.zoom=Math.max(.55,view.zoom);select(hit.node.id)}
   else if(hit?.street){
     view.follow=null
     selected=hit.junction
-    chooseStreet(hit.axis)
+    chooseStreet(city.nodes[selected].streets.indexOf(hit.street))
     fold(false)
   }else{
     view.follow=hit?.car||null
     if(view.follow){
       selected=view.follow.road.node.id
-      chooseStreet(Number(carStreet(view.follow)===streetAt(city.nodes[selected],1)))
+      chooseStreet(city.nodes[selected].streets.indexOf(carStreet(view.follow)))
     }
   }
 }
@@ -266,7 +286,7 @@ function stats(){
   value('count',fmt(city.cleared));value('queue',fmt(city.stopped))
   value('crossed',fmt(city.crossed));value('delay',fmt(city.wait)+' s')
   const state=Math.max(signal(n,0),signal(n,1))
-  value('phase',['East–west green',state?'Amber':'All red','North–south green',state?'Amber':'All red','Pedestrians'][n.phase])
+  value('phase',[n.id===19?'Ring Rd spur':n.axes[0],state?'Amber':'All red',n.id===19?'Ring Rd loop':n.axes[1],state?'Amber':'All red','Pedestrians'][n.phase])
   value('timer',Math.max(0,Math.ceil(phaseLength(n,rules)-n.age-.00001))+' s')
   if($('lamps').dataset.state!==String(state)){
     $('lamps').dataset.state=state
@@ -290,10 +310,13 @@ function stats(){
   $('follow').hidden=!view.follow
   if(view.follow){
     const name=carStreet(view.follow)
-    $('follow').querySelector('span').textContent=name+' · '+Math.round(kmh(view.follow.v))+' km/h · Limit '+rules.limits[name]
+    $('follow').querySelector('span').textContent=name+' · '+Math.round(kmh(view.follow.v))+' km/h · '+(view.follow.v/5).toFixed(1)+' m/s · Limit '+rules.limits[name]
   }
+  const metres=[500,200,100,50,20,10,5].find(d=>d*5*view.zoom<=126)||5
+  value('scale',metres+' m')
+  $('scale').style.width=metres*5*view.zoom+'px'
   const peak=view.peak
-  value('actual',peak<0?'No cars':('Fastest '+Math.round(kmh(peak))+' km/h'))
+  value('actual',peak<0?'No cars on '+street():('Fastest on '+street()+' · '+Math.round(kmh(peak))+' km/h'))
 }
 function frame(now){
   if(running&&!$('modal').open)elapsed+=Math.min(.25,(now-last)/1000)*rate
@@ -309,6 +332,7 @@ function frame(now){
 fold(mobile())
 view.zoom=view.defaultZoom
 select(selected)
+view.move((mobile()?1730:1640)*5,1680*5)
 setTimeout(()=>$('tip').style.opacity=0,6500)
 last=performance.now()
 requestAnimationFrame(frame)

@@ -26,19 +26,20 @@
       <div class="select"><i data-icon="pin"></i><select id="junction" aria-label="Select intersection"></select><i data-icon="down"></i></div>
       <div id="signal"><span id="lamps"><em></em><em></em><em></em></span><span id="phase"></span><b id="timer"></b></div>
       <div class="rules">
-        <label>East–west green <output id="ewVal"></output><input id="ew" type="range" min="10" max="60" step="5"></label>
-        <label>North–south green <output id="nsVal"></output><input id="ns" type="range" min="10" max="60" step="5"></label>
+        <label><span id="ewStreet"></span> <output id="ewVal"></output><input id="ew" type="range" min="10" max="60" step="5"></label>
+        <label><span id="nsStreet"></span> <output id="nsVal"></output><input id="ns" type="range" min="10" max="60" step="5"></label>
 
       </div>
       <div class="line"><label class="check"><input type="checkbox" id="all"> Sync all lights</label><button class="text" id="defaults">Reset rules</button></div>
       <div class="rules speed">
         <div class="line"><b>Speed limit</b><output id="limitVal"></output></div>
         <div class="streets" role="group" aria-label="Street to adjust">
-          <button id="east"></button><button id="north"></button>
+          <button id="east"></button><button id="north"></button><button id="third" hidden></button>
         </div>
         <input id="limit" aria-label="Street speed limit" type="range" min="30" max="80" step="5">
-        <div class="line"><span id="actual"></span><button class="text" id="citywide" title="Copy this speed limit to all five streets">Apply citywide</button></div>
+        <div class="line"><label class="check"><input type="checkbox" id="speeds">Live speeds</label><button class="text" id="citywide" title="Copy this speed limit to every simulated street">Apply citywide</button></div>
       </div>
+      <div id="actual"></div>
       <div class="mission">
         <div class="line"><b id="mode">Practice</b><button id="drill" title="Simulate a collision in practice"><i data-icon="hazard"></i>Crash drill</button></div>
         <p id="goal">Keep cars moving and give pedestrians time to cross.</p>
@@ -54,7 +55,9 @@
     <button id="centre" title="Centre on junction" aria-label="Centre on junction"><i data-icon="target"></i></button>
     <div class="pair panel"><button id="plus" aria-label="Zoom in" title="Zoom in"><i data-icon="plus"></i></button><button id="minus" title="Zoom out" aria-label="Zoom out"><i data-icon="minus"></i></button></div>
   </div>
-  <div id="minimap" class="panel"><canvas id="mini" width="360" height="214" aria-label="City overview, click to navigate"></canvas><div><i data-icon="pin"></i>Waterloo, Ontario</div></div>
+  <div id="minimap" class="panel"><canvas id="mini" width="400" height="330" aria-label="City overview, click to navigate"></canvas><div><i data-icon="pin"></i>Waterloo, Ontario</div></div>
+  <div id="credit"><span id="scale"></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+  <button id="campus" class="panel" title="Zoom to campus"><i data-icon="pin"></i>UW campus</button>
   <div id="tip">Drag to pan · Scroll to zoom · Click a car to follow</div>
   <nav class="panel">
     <div class="select time"><i id="weather" data-icon="sun"></i><b id="clock">8:00 AM</b><i data-icon="down"></i>

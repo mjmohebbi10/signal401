@@ -17,7 +17,7 @@ for(const [hour,speed] of [[8,50],[22,80],[17,30],[6,80]]){
     for(const n of city.nodes){
       if(n.phase===4){
         assert.equal(signal(n,0)+signal(n,1),0)
-        assert(n.roads.every(r=>r.lanes.every(l=>!l.length||l[0].s<=-81)))
+        assert(n.roads.every(r=>r.lanes.every(l=>!l.length||l[0].s<=-98)))
       }else assert(n.people.every(p=>!p.moving))
     }
     for(const r of city.roads){
@@ -62,37 +62,58 @@ assert.notEqual(base[1],alternative[1])
 console.log('Challenge [arrivals including initial cars, car-seconds stopped, trips]',base,alternative)
 
 // Isolate the limit from congestion. Identical cars start at 30 km/h with
-// a clear green. Only King St changes, in both directions.
+// a clear green. Only University Ave W changes, in both directions.
 function clearRoad(limit){
   const city=new City(8,false),rules=defaults()
   for(const r of city.roads){r.lanes=[[],[]];r.entry=false}
-  const cars=[city.nodes[0].roads[0],city.nodes[0].roads[2],city.nodes[1].roads[1]].map(road=>{
-    const car={...city.vehicle(),road,s:-400,v:30/.72,ratio:1,wantsTurn:false}
+  const cars=[city.nodes[0].roads[0],city.nodes[0].roads[2],city.nodes[6].roads[3]].map(road=>{
+    const car={...city.vehicle(),road,s:-725,v:30/.72,ratio:1,wantsTurn:false}
     road.lanes[0].push(car)
     return car
   })
-  rules.limits['King St']=limit
+  rules.limits['Phillip St']=50
+  rules.limits['University Ave W']=limit
+  city.nodes[6].phase=2;city.nodes[6].age=0
   for(let i=0;i<6/DT;i++)city.step(rules)
-  assert.deepEqual(cars.map(carStreet),['King St','King St','Cedar Ave'])
+  assert.deepEqual(cars.map(carStreet),['University Ave W','University Ave W','Phillip St'])
   assert.deepEqual(cars.map(car=>Math.round(kmh(car.v))),[limit,limit,50])
-  return cars.map(car=>Math.round((car.s+400)/5))
+  return cars.map(car=>Math.round((car.s+725)/5))
 }
 const slow=clearRoad(30),fast=clearRoad(80)
 assert(fast[0]>slow[0] && fast[1]>slow[1])
 assert.equal(slow[2],fast[2])
-console.log('Metres in six seconds [King east, King west, Cedar south]',{slow,fast})
+console.log('Metres in six seconds [University east, University west, Phillip north]',{slow,fast})
 
 // Check that a turn through the last junction adopts the destination limit.
 const turnCity=new City(8,false),turnRules=defaults()
 for(const r of turnCity.roads){r.lanes=[[],[]];r.entry=false}
-const road=turnCity.nodes[5].roads[0]
+const road=turnCity.nodes[0].roads[2]
 const turning={...turnCity.vehicle(),road,s:-230,ratio:1,v:40,wantsTurn:true}
 road.lanes[0].push(turning)
-turnRules.limits['Queen St']=80
-turnRules.limits['Pine Rd']=30
+turnRules.limits['University Ave W']=80
+turnRules.limits['Phillip St']=30
 for(let i=0;i<9/DT;i++){
   turnCity.step(turnRules)
   assert(turning.v>20)
 }
-assert.equal(carStreet(turning),'Pine Rd')
+assert.equal(carStreet(turning),'Phillip St')
 assert.equal(Math.round(kmh(turning.v)),30)
+
+// Test ground distance from actual rendered coordinates on the long, straight
+// section of University Avenue West between Hazel Street and Albert Street.
+for(const limit of [30,50,80]){
+  const city=new City(12,false),plan=defaults()
+  for(const r of city.roads){r.lanes=[[],[]];r.entry=false}
+  const road=city.nodes[3].roads[2]
+  city.nodes[3].phase=0
+  city.nodes[3].age=0
+  plan.limits[road.name]=limit
+  const car={...city.vehicle(),road,s:-1480,v:limit/.72,ratio:1,wantsTurn:false}
+  road.lanes[0].push(car)
+  const a=position(car)
+  for(let i=0;i<10/DT;i++)city.step(plan)
+  const b=position(car)
+  const metres=Math.hypot(b.x-a.x,b.y-a.y)/5
+  assert(Math.abs(metres-10*limit/3.6)<.01)
+  console.log(road.name,limit+' km/h',metres.toFixed(2)+' m in 10 simulated seconds')
+}
