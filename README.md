@@ -12,9 +12,9 @@ Changing the limit briefly displays speed tags. Enable Live speeds to keep them 
 
 ## Reporting reckless drivers
 
-In Practice, press **Police** and choose **Start two-driver drill** to try a pair of simultaneous incidents at 1× speed. Follow an amber marker and read the approaching junction number. Open Police, choose the matching intersection and send a patrol car. The simulation pauses while you make the selection. Report the second driver separately. A wrong location sends a patrol to that approach and locks new reports for nine simulation seconds. This is an in-game action with no external calls.
+Press **Police** to report a driver in practice or a challenge. In practice, choose **Start two-driver drill** for a pair of simultaneous incidents at 1× speed. Follow an amber marker and read the approaching junction number. Open Police, choose the matching intersection and send a patrol car. The simulation pauses while you make the selection. Report the second driver separately. A wrong location sends a patrol to that approach and locks new reports for nine simulation seconds. This is an in-game action with no external calls.
 
-[dist/patrol.js](dist/patrol.js) schedules the first event after 45–90 simulated seconds. Later events are spaced 3–5½ simulated minutes apart. Each event has a 32% chance of involving two drivers on different approaches. They aim for 127–140% of the game speed limit, pass using the outside lane and cut back into a gap. Unreported drivers return to ordinary traffic near the junction. The dispatch record tracks active drivers, stops, missed drivers and false calls until restart. The five-minute benchmark excludes these incidents.
+[dist/patrol.js](dist/patrol.js) schedules the first practice event after 45–90 simulated seconds. Later events are spaced 3–5½ simulated minutes apart. Each event has a 32% chance of involving two drivers on different approaches. They aim for 127–140% of the game speed limit, pass using the outside lane and cut back into a gap. Unreported drivers merge back into traffic or leave via a driveway if there is no safe gap. The dispatch record tracks active drivers, stops, missed drivers and false calls until restart. The five-minute challenge schedules two individual cases. In a challenge, a missed driver can cause a crash if a close pair of vehicles is present and at least four cars are waiting on that approach or its limit exceeds 60 km/h.
 
 ## Running locally
 
@@ -29,26 +29,51 @@ Run the model checks with a recent Node.js release that supports ES module synta
 ```sh
 node test.mjs
 node patrol.test.mjs
+node scoring.test.mjs
 ```
+
+## Five-minute challenge
+
+Save at least 0.5% of the time cars spend stopped, finish at least as many trips as the default plan, prevent crashes and catch at least one reckless driver. Click the score to compare results at the same instant. Open **Traffic tips** for the three largest queues. An orange ring marks each busy junction on the minimap. If the next block is full, the tip links to the downstream junction.
+
+Both runs start with the same weekday traffic. Independent random streams keep incoming trips, routes and destinations separate from enforcement. The comparison uses 30-second greens in both directions and limits of 40 km/h on Ring Road, Phillip Street, Seagram Drive and Lester Street and 50 km/h elsewhere. It makes no police calls. A 5× playback rate advances both simulations equally. Choosing another time starts a fresh practice run and preserves the rule settings.
+
+| Component | Points |
+| --- | --- |
+| Starting score | 50 |
+| Less waiting relative to default | +4 per 1%, up to 20 |
+| More trips relative to default | +1 per 1%, up to 10 |
+| Successful police stops | +10 each, up to 20 |
+| Crashes | −10 each |
+
+Worse waiting and trip results lose points at the same rates. Each component rounds to whole points. The score stays between 0 and 100. With zero reference trips, trip points start at zero. The comparison plan can lose points for crashes. Manual practice drills do not earn catches or incur crash penalties, though they can change queues.
 
 ## First experiment
 
-1. Select morning rush, reset the rules and start the challenge. Write down the baseline.
-2. Enable Sync all lights. At University Avenue West and Phillip Street, increase the University Avenue green from 30 to 40 seconds and keep the Phillip Street green at 30 seconds. Restart the round.
-3. Compare stopped time and trips finished, then repeat for evening rush. Explain which queues grew or shrank.
+1. Select morning rush, reset the rules and play a five-minute challenge. Report both drivers. Click the score and download the CSV.
+2. Enable **Sync all lights**, set both greens to 40 seconds and replay. Keep the clock, speed limits and enforcement strategy the same. Compare the two player rows to study signal timing in isolation.
+3. Use the junction rows to find where the new plan saved the most time and where delays increased. Test a single local adjustment with sync off. Repeat with evening traffic.
 
-The challenge uses a fixed initial traffic state, seeded arrivals, individual route choices and a five-minute horizon. The baseline runs with 30 seconds of green in each direction and 40 km/h presets for Ring Road, Phillip Street, Seagram Drive and Lester Street and 50 km/h elsewhere. One vehicle stopped for one second adds one car-second, including waiting vehicles beyond the map boundary. Stopped means slower than 0.72 km/h. The crossing count includes only completed pedestrian crossings. Trips finish when vehicles leave town.
+The CSV contains a network total and 24 junction rows per plan. Junction waiting times sum to the network total. Use the network rows for citywide comparisons. Settings are a snapshot at export or at the end of the round, so keep them fixed during controlled trials. One car waiting for a second adds one car-second. Waiting includes vehicles moving below 0.72 km/h and pending arrivals. Ordinary trips finish at a local destination just beyond a junction or when vehicles leave the map. Average trip time covers completed trips only, with the clock starting at arrival or at the beginning of the run for existing traffic. A lower average can reflect a change in the mix of trips completed. Check completed trips and total waiting together.
+
+Run `node experiment.mjs > morning-rush.csv` to reproduce the [sample trial](morning-rush.csv). The file has three plans. Two runs dispatch immediately for both drivers and differ only in green time. The third is the in-game default with no calls. With enforcement held constant, 40-second greens completed 153 more trips and saved about 46 minutes of combined stopped time relative to 30-second greens. The mean time among completed trips rose from 129.8 to 130.5 seconds. More trips finished, but this result alone cannot tell us whether the same travellers arrived sooner.
+
+## Waterloo reference
+
+The City of Waterloo’s Transportation Master Plan modelled weekday peak control delay at King Street and University Avenue under 2019 conditions. It reported [20.4 seconds per vehicle in the morning](https://www.waterloo.ca/media/pdjhzetv/waterloo-tmp-working-papers.pdf#page=81) and [29.0 seconds in the afternoon peak](https://www.waterloo.ca/media/pdjhzetv/waterloo-tmp-working-papers.pdf#page=106). Control delay includes time lost slowing down and accelerating. The game counts stopped time across the network and uses its own scoring scale. Neither the score nor a simulated improvement is a field measurement.
 
 ## How it works
 
 - **dist/simulation.js** advances the simulation in steps of 0.05 seconds. Five map units equal one metre. Vehicles target 87–100% of the posted limit and slow for queues and right turns.
 - **dist/art.js** draws the neighbourhood and vehicle bodies. **dist/view.js** draws movement, lighting, responders, the camera and the minimap.
-- **dist/game.js** connects the controls to the simulation and compares challenge runs.
+- **dist/demand.js** interpolates a synthetic weekday schedule for main roads and side streets, with extra morning arrivals near UW, Laurier and Waterloo Collegiate. Long arterial links receive the strongest commuter surge. Switching presets also changes initial traffic and foot traffic. At night demand falls and reaches its minimum near dawn.
+- **dist/game.js** connects the controls to the simulation and runs the comparison alongside the player. **dist/performance.js** calculates scores, ranks queues and exports paired CSV data.
+- **scoring.test.mjs** checks scoring limits, fair arrivals, school and rush demand, a winning trial and the CSV totals. **patrol.test.mjs** checks dispatch, passing and stop behaviour.
 - **test.mjs** checks four extended runs, lane spacing, signal clearance, scheduled incidents, cleanup and benchmark reproducibility.
 
 Each junction alternates greens on its two local axes, with amber and clearance after each. A protected 17-second pedestrian interval follows. Vehicles continue straight or turn right. At T junctions, vehicles with no straight route can also turn left. Sync copies green durations and preserves different starting phases.
 
-Practice incidents are staged events involving two vehicles close together, independent of driver speed. The first can happen after 5–13 simulation minutes. Later incidents are scheduled 6–15 simulation minutes after clearance, subject to finding a suitable pair. A drill triggers the same event on demand. Responders use a simplified approach along the curb. Incidents are disabled in challenges.
+Practice incidents are staged events involving two vehicles close together, independent of driver speed. The first can happen after 5–13 simulation minutes. Later incidents are scheduled 6–15 simulation minutes after clearance, subject to finding a suitable pair. A drill triggers the same event on demand. Responders use a simplified approach along the curb. Challenge crashes use the missed-driver conditions described above.
 
 ## Geography and calibration
 
