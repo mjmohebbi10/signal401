@@ -20,6 +20,8 @@ const shapes={
   target:'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M12 1v4m0 14v4M1 12h4m14 0h4M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
   plus:'M4 12h16M12 4v16',minus:'M4 12h16',close:'M6 6l12 12M6 18 18 6',
   sun:'M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
+  sunrise:'M2 18h20M5 21h14M6 18a6 6 0 0 1 12 0M2 12l2 1m16 0 2-1M12 8V2M9 5l3-3 3 3',
+  sunset:'M2 18h20M5 21h14M6 18a6 6 0 0 1 12 0M2 12l2 1m16 0 2-1M12 2v6M9 5l3 3 3-3',
   moon:'M19 16A10 10 0 0 1 8 3a10 10 0 1 0 13 12z',
   reset:'M3 11a9 9 0 1 1 2 7M3 4v7h7',pause:'M8 5v14M16 5v14',play:'M6 4l13 8-13 8z'
 }
@@ -43,9 +45,10 @@ $('help').onclick=()=>dialog('How to play',`
 <p><b>Keep Waterloo moving.</b> Tap the score for a live comparison with default traffic. Open Traffic tips to jump to the longest queues around the University of Waterloo. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
 <p><b>Set a street limit.</b> Choose a street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to every simulated street. Live speeds keeps the km/h labels on. A car at 50 km/h covers about 139 metres in ten simulated seconds. Cars accelerate over time and brake for queues, signals and turns.</p>
-<p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars turn right from the outside lane. Left turns use the inside lane. Through cars can pass a waiting driver in the outside lane. Look for the amber blinker. Drivers wait for a gap or a short advance green, with opposing traffic held at red.</p>
+<p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Left turns use the inside lane and wait for a gap or a short advance green. Right turns use the outside lane.</p>
+<p><b>Watch the lanes.</b> Both lanes carry through traffic. Drivers check for space ahead and behind before moving around a slow queue. Watch for amber blinkers or tap a car to follow a lane change. Cars stay in their lane through the intersection.</p>
 <p><b>Police dispatch.</b> Look for amber exclamation marks in both modes. Follow a weaving driver, note the junction ahead, then choose Police and report that junction. A wrong call ties up dispatch for nine seconds. Try a two-driver drill in practice.</p>
-<p><b>Practice.</b> Changing the clock starts fresh traffic and a new score while keeping your rules. Major roads fill up at rush hour. Watch for morning arrivals near UW, Laurier and Waterloo Collegiate. Long main roads carry more cars. Ring Road mainly serves campus trips. Side streets quiet down after the evening rush and have few cars by 10 PM. Select a street to see its car count in both directions. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
+<p><b>Practice.</b> Changing the clock starts fresh traffic and a new score while keeping your rules. Try 8 AM or 5 PM to see the busiest queues on main roads. Morning traffic builds near UW, Laurier and Waterloo Collegiate. Ring Road mainly serves campus trips. Traffic falls to a trickle from midnight to 5 AM. Try sunrise or sunset from the clock menu. Select a street to see its car count in both directions. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
 <p><b>Challenge.</b> In five minutes, cut waiting by at least 0.5% and finish at least as many trips as the default plan. Catch at least one driver and avoid crashes. Two reckless drivers appear during the round. A missed driver can cause a crash near a queue or on streets set above 60 km/h. Changing the time ends the round.</p>
 <p>The map uses simplified <a target="_blank" href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> geometry in Waterloo, Ontario. The <a href="waterloo.js" download>adapted map data</a> is available under the ODbL. Traffic, speed settings, lanes, signals and emergency events are simulated. Smaller streets are shown for context.</p>`)
 for(const n of city.nodes)$('junction').add(new Option((n.id+1)+' · '+n.name,n.id))
@@ -182,10 +185,11 @@ function report(end=false){
   const rows=[
     ['Score',a.score+'/100',result(baseline,baseline).score+'/100'],
     ['Cars on roads',fmt(city.onRoad),fmt(baseline.onRoad)],
+    ['Lane changes¹',fmt(city.queueChanges),fmt(baseline.queueChanges)],
     ['Left turns',fmt(city.leftTurns),fmt(baseline.leftTurns)],
     ['Time stopped',seconds(city.wait),seconds(baseline.wait)],
     ['Trips finished',fmt(city.cleared),fmt(baseline.cleared)],
-    ['Avg. trip time¹',average(city),average(baseline)],
+    ['Avg. trip time²',average(city),average(baseline)],
     ['Crashes',city.crashes,baseline.crashes],
     ['Drivers caught',city.patrol.caught,baseline.patrol.caught]
   ]
@@ -205,7 +209,8 @@ function report(end=false){
   <div class="exports"><button id="downloadCSV">Download CSV</button><button id="copyResults">Copy for spreadsheet</button></div>
   <label id="rawResults" hidden>Select all the text below and copy it into your spreadsheet.<textarea id="resultsText" readonly rows="4"></textarea></label>
   <p class="detailText">The same traffic runs alongside yours with 30-second greens, default limits and no police calls. Each second a car waits adds one second to the total, including cars waiting to enter.</p>
-  <p class="detailText">¹ Average time in the simulation for finished trips only. Trips already underway start timing when the round begins.</p>
+  <p class="detailText">¹ Counts lane changes to avoid queues or slower traffic. Moves to prepare for turns are excluded.</p>
+  <p class="detailText">² Average time in the simulation for finished trips only. Trips already underway start timing when the round begins.</p>
   <details open><summary>How to earn points</summary><p class="detailText">Start at 50. Every 1% less waiting earns 4 points. Every 1% more trips earns 1 point. Worse results cost the same. We round each to the nearest point, up to 20 for waiting and 10 for trips. Catch a driver for 10 points each, up to two. Each crash costs 10 points. Practice drills give no direct points or penalties.</p></details>
   <details open><summary>Real Waterloo · King &amp; University</summary><p class="detailText">The City’s 2019 traffic model estimated <a href="${studies}81" target="_blank" rel="noopener">20.4 seconds in the morning</a> and <a href="${studies}106" target="_blank" rel="noopener">29.0 seconds in the evening</a> of peak signal delay per vehicle here. That includes slowing down and speeding up. Our score uses simulated stopped time across 24 junctions. The 50-point starting score is a game rule.</p></details>`)
   $('replay').hidden=!end
@@ -462,8 +467,12 @@ function stats(){
   dashboard()
   const n=city.nodes[selected],hour=city.hour
   value('clock',(Math.floor(hour)%12||12)+':'+pad(Math.floor(hour*60)%60)+(hour>=12?' PM':' AM'))
-  const day=hour>=6&&hour<19.5
-  if(daylight!==day){daylight=day;$('weather').innerHTML=icon(day?'sun':'moon')}
+  const sky=view.sky.icon
+  if(daylight!==sky){
+    daylight=sky
+    $('weather').innerHTML=icon(sky)
+    $('weather').style.color={moon:'#b9ccff',sun:'#ffd077',sunrise:'#ffb099',sunset:'#ff935b'}[sky]
+  }
   value('count',fmt(city.cleared));value('queue',fmt(city.stopped))
   value('crossed',fmt(city.crossed));value('delay',fmt(city.wait)+' s')
   const state=Math.max(signal(n,0),signal(n,1))
@@ -493,7 +502,7 @@ function stats(){
   if(view.follow){
     const name=carStreet(view.follow)
     const item=view.follow.case
-    const heading=item&&!item.sent?'Toward #'+(item.r.node.id+1)+' · ':turningLeft(view.follow)&&view.follow.s>-320?'Left turn · ':view.follow.turn&&!view.follow.bypass?'Right turn · ':''
+    const heading=item&&!item.sent?'Toward #'+(item.r.node.id+1)+' · ':view.follow.change?(view.follow.lane?'Changing right · ':'Changing left · '):turningLeft(view.follow)&&view.follow.s>-320?'Left turn · ':view.follow.turn&&view.follow.s>-320?'Right turn · ':''
     $('follow').querySelector('span').textContent=heading+name+' · '+Math.round(kmh(view.follow.v))+' km/h · '+(view.follow.v/5).toFixed(1)+' m/s · Limit '+rules.limits[name]
   }
   const metres=[500,200,100,50,20,10,5].find(d=>d*5*view.zoom<=126)||5
