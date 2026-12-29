@@ -1,5 +1,5 @@
 // Lengths are in map units (5 per metre). The simulation runs at 20 Hz.
-import {campus,rates,demandFor} from './demand.js'
+import {campus,rates,arrivalsAt,demandFor,initialCars,sourceRate,turnChance,leftChance} from './demand.js'
 import {Patrol} from './patrol.js'
 import {nodes,streetNames,makeNetwork,CLEAR,BEND,routePosition} from './network.js'
 export {W,H,local,streetNames} from './network.js'
@@ -20,10 +20,20 @@ export function rng(seed) {
 const STOP=-98, SPLIT=-245, SPACE=31
 // Five map units per metre. Multiply map units/second by 3.6/5 for km/h.
 export const kmh = v => v*.72
+// Physical lanes and routes differ. A left turn follows connector 2 from
+// lane 0, or the mandatory bend of connector 0 where the road ends.
+export const movement=car=>car.turn?(car.bypass?3:1):car.left?2:0
+export const turningLeft=car=>!car.road.exit&&!car.turn&&!car.wantsTurn&&
+  (car.left||car.road.links[0].turning)
+function chooseRoute(car,road,roll){
+  car.bypass=false
+  car.wantsTurn=!road.exit&&roll<road.turnChance
+  car.left=!road.exit&&!car.wantsTurn&&roll<road.turnChance+road.leftChance
+}
 export function carStreet(car){
   const r=car.road
   if(r.exit)return r.name
-  const link=r.links[+car.turn]
+  const link=r.links[movement(car)]
   return car.s>=link.turnEnd?link.arm.name:r.name
 }
 function cruise(car,rules){
@@ -36,7 +46,7 @@ export function position(car,blend=1){
   const t=clamp(turn?(s-SPLIT)/103:fromStart/110,0,1)
   const offset=11+22*(turn?smooth(t):car.fromRight?1-smooth(t):0)
   const lateral=car.case?mix(car.lastOffset??car.offset,car.offset,blend):offset
-  const p=routePosition(r,+turn,s,lateral+car.crash*2*(car.impact??1))
+  const p=routePosition(r,movement(car),s,lateral+car.crash*2*(car.impact??1))
   if(car.case)p.a+=Math.atan2((car.offset-(car.lastOffset??car.offset)),Math.max(1.5,car.v*DT))
   if(car.crash)p.a+=car.crash*.27*car.impact
   else if(turn||car.fromRight)p.a+=(turn?1:-1)*Math.atan(22*6*t*(1-t)/(turn?103:110))
@@ -46,7 +56,8 @@ export function phaseLength(node,rules){
   if(node.phase===0 || node.phase===2)return rules.greens[node.id][node.phase/2]
   return node.phase===4?17:5
 }
-export function signal(node,axis){
+export function signal(node,axis,d){
+  if(d!=null&&node.advance!=null&&node.advance===(d+2)%4)return 0
   if(node.phase===axis*2)return 2
   if(node.phase===axis*2+1 && node.age<2.5)return 1
   return 0
@@ -73,6 +84,7 @@ export class City{
     this.stopped=0
     this.wait=0
     this.crossed=0
+    this.leftTurns=0
     const {junctions,roads}=makeNetwork()
     this.nodes=junctions
     this.roads=roads
@@ -82,19 +94,20 @@ export class City{
       const people=Math.round(6*profile[0]+(campus(n)?7*profile[2]:0))
       for(let j=0;j<people;j++)this.addPerson(n)
       for(const r of n.roads.filter(Boolean)){
-        const demand=demandFor(r,profile)
         // Leave space for the receiving junction. Rush hour fills the
         // approach back from the stop line with a dense platoon.
         const space=r.length-CLEAR-110
-        const count=Math.floor(space*demand/182+this.arrivals())
+        const count=Math.min(Math.floor(space/43),Math.floor(initialCars(r,profile)+this.arrivals()))
         r.queued=0
-        r.source=r.entry ? .095 : r.length>800 ? Math.min(.078,r.length/42000) : 0
+        r.source=sourceRate(r)
+        r.turnChance=turnChance(r)
+        r.leftChance=leftChance(r)
         for(let k=0;k<count;k++){
           const car=this.vehicle()
           const gap=space/count
-          car.s=-102-gap*(k+.28*this.traffic())
-          car.wantsTurn=car.wantsTurn&&!!r.links[1]
-          car.v=k?Math.min(35,(gap-SPACE)*.85)*car.ratio:0
+          car.s=-102-gap*k-Math.min(gap*.66,gap-SPACE)*this.traffic()
+          chooseRoute(car,r,car.turnRoll)
+          car.v=car.s>-152&&signal(n,r.d%2)!==2?0:Math.max(0,Math.min(35,(gap-SPACE)*.85))*car.ratio
           car.road=r
           car.turn=car.s>SPLIT && car.wantsTurn
           r.lanes[+car.turn].push(car)
@@ -102,14 +115,19 @@ export class City{
       }
     }
   }
+  get onRoad(){
+    let total=0
+    for(const r of this.roads)total+=r.lanes[0].length+r.lanes[1].length
+    return total+this.patrol.cases.filter(e=>!e.inside).length
+  }
   get hour(){return wrap(this.start+this.t/(this.practice?60:3600))}
   vehicle(event=false){
     if(!event)this.arrived++
     const random=event?this.eventCars:this.traffic
     const roll=random()
-    return {born:this.t,event,blocks:event?Infinity:1+Math.floor(-Math.log(1-this.destinations())*1.6),id:++this.id,paint:Math.floor(random()*12),kind:roll<.12?2:roll<.42?1:0,
+    return {born:this.t,event,blocks:event?Infinity:1+Math.floor(-Math.log(1-this.destinations())*.98),id:++this.id,paint:Math.floor(random()*12),kind:roll<.12?2:roll<.42?1:0,
       ratio:.87+random()*.13,route:rng(Math.floor(random()*1e9)),
-      wantsTurn:random()<.26,turn:false,v:0,crash:0,fromRight:false}
+      turnRoll:random(),wantsTurn:false,turn:false,left:false,v:0,crash:0,fromRight:false}
   }
   addPerson(n){
     const arms=n.arms.filter(Boolean)
@@ -127,8 +145,23 @@ export class City{
         if(!((n.phase===1||n.phase===3)&&occupied)){
           n.phase=(n.phase+1)%5
           n.age=0
+          n.advance=null
+          // Give a queued left turn a brief advance at the start of green.
+          // The opposing approach keeps its red until the crossing is clear.
+          if(n.phase===0||n.phase===2){
+            const d=n.phase/2
+            const candidates=[n.roads[d],n.roads[d+2]].filter(r=>{
+              const lead=r?.lanes[0][0]
+              return lead&&lead.s>STOP-45&&turningLeft(lead)&&!lead.crash
+            })
+            if(candidates.length&&n.roads[d]&&n.roads[d+2]){
+              const chosen=candidates.find(r=>r.d!==n.lastAdvance)??candidates[0]
+              n.advance=n.lastAdvance=chosen.d
+            }
+          }
         }
       }
+      if(n.advance!=null&&n.age>=5)n.advance=null
       if(this.walk()<DT*(.088*profile[0]+(campus(n)?.11*profile[2]:0))&&n.people.length<16)this.addPerson(n)
       for(let i=n.people.length-1;i>=0;i--){
         const p=n.people[i]
@@ -151,11 +184,38 @@ export class City{
     const tail=out.lanes[0].at(-1)
     return !tail||tail.s+out.length-CLEAR>=SPACE*(1+out.reservations)
   }
+  canEnter(r,car,out){
+    const n=r.node
+    if(signal(n,r.d%2,r.d)!==2||!this.free(out))return false
+    // The two through lanes merge downstream. Permit one stream at a
+    // time into that receiving lane, with right turns still independent.
+    if(r.links[3]&&out===r.out[0]&&out.reservations){
+      const adjacent=r.lanes[car.turn?0:1]
+      if(adjacent.some(other=>other.s>STOP&&r.out[movement(other)]===out))return false
+    }
+    const opposite=n.roads[(r.d+2)%4]
+    if(!opposite)return true
+    const left=turningLeft(car)
+    for(const lane of opposite.lanes){
+      let index=0
+      // A vehicle already across the line owns its path through the box.
+      while(index<lane.length&&lane[index].s>STOP){
+        if(left||turningLeft(lane[index]))return false
+        index++
+      }
+      const lead=lane[index]
+      if(!lead||!left||n.advance===r.d||turningLeft(lead)||lead.crash)continue
+      // Yield to oncoming through traffic and rights merging into our exit.
+      // Include an allowance for a driver accelerating toward the stop line.
+      if(STOP-lead.s<Math.max(185,lead.v*4.5))return false
+    }
+    return true
+  }
   step(rules){
     this.t+=DT
     this.stopped=0
-    const demandNow=rates(this.hour)
-    this.signals(rules,demandNow)
+    const demandNow=arrivalsAt(this.hour,this.practice)
+    this.signals(rules,this.practice?rates(this.hour):demandNow)
     this.respond()
     this.patrol.update(this,rules.limits,DT)
     const transfers=[]
@@ -171,7 +231,7 @@ export class City{
           const car=r.pending.shift()
           car.s=start
           car.road=r
-          car.wantsTurn=car.wantsTurn&&!!r.links[1]
+          chooseRoute(car,r,car.turnRoll)
           car.v=main.length?Math.min(cruise(car,rules),Math.max(0,main.at(-1).s-start-SPACE)):cruise(car,rules)
           main.push(car)
         }
@@ -182,10 +242,17 @@ export class City{
         const lane=r.lanes[k]
         let leader=null
         for(let i=0;i<lane.length;i++){
-          const car=lane[i],out=r.out[k],link=r.links?.[k]
+          const car=lane[i],route=movement(car),out=r.out[route],link=r.links?.[route]
           const end=r.exit?0:link.end
           car.previous=car.s
-          if(!k&&car.wantsTurn&&car.s>=SPLIT&&!car.crash&&
+          // A straight driver can use the curb lane to go around a
+          // waiting left-turner. Commit before the lane markings split.
+          if(!r.exit&&!k&&r.links[3]&&!car.event&&!car.left&&!car.wantsTurn&&
+            car.s>=SPLIT-70&&car.s<=SPLIT&&leader&&!car.crash&&
+            (!right.length||right.at(-1).s>SPLIT+SPACE)){
+            car.bypass=main.some(front=>front.s>car.s&&front.s<=STOP&&turningLeft(front))
+          }
+          if(!k&&(car.wantsTurn||car.bypass)&&car.s>=SPLIT&&!car.crash&&
             (!right.length||right.at(-1).s-car.s>=SPACE)){
             car.turn=true
             right.push(car)
@@ -198,9 +265,9 @@ export class City{
             limit=Math.min(limit,right.at(-1).s-SPACE)
           // The split is a lane change, not a stop line. Brake only if the
           // receiving lane is full, and otherwise carry speed into the lane.
-          const splitting=!k&&car.wantsTurn&&!car.crash&&car.s<=SPLIT
+          const splitting=!k&&(car.wantsTurn||car.bypass)&&!car.crash&&car.s<=SPLIT
           if(splitting&&right.length&&right.at(-1).s<SPLIT+SPACE)limit=Math.min(limit,SPLIT)
-          if(!r.exit&&car.s<=STOP && (signal(r.node,r.d%2)!==2||!this.free(out)))limit=Math.min(limit,STOP)
+          if(!r.exit&&car.s<=STOP&&(!leader||leader.s>STOP)&&!this.canEnter(r,car,out))limit=Math.min(limit,STOP)
           // Check the car ahead even across the boundary between two blocks.
           if(out&&car.s>STOP&&out.lanes[0].length){
             const next=out.lanes[0].at(-1)
@@ -210,7 +277,7 @@ export class City{
           limit=car.crash?car.s:Math.max(car.s,limit)
           const gap=Math.max(0,limit-car.s)
           const target=cruise(car,rules)
-          const corner=(link?.turning||splitting)&&car.s<link.turnEnd?Math.sqrt(25**2+40*Math.max(0,-BEND-car.s)):Infinity
+          const corner=(link?.turning||(splitting&&!car.bypass))&&car.s<link.turnEnd?Math.sqrt(25**2+40*Math.max(0,-BEND-car.s)):Infinity
           const follow=leader?Math.max(0,(leader.s-SPACE-car.s)/.85):Infinity
           const desired=Math.min(target,corner,follow,Math.sqrt(42*gap))
           car.v=Math.min(gap/DT,clamp(desired,car.v-24*DT,car.v+13*DT))
@@ -229,6 +296,7 @@ export class City{
       r.node.wait+=r.queued*DT
     }
     for(const {car,out} of transfers){
+      if(turningLeft(car))this.leftTurns++
       if(!out){
         if(!car.event){this.cleared++;this.journey+=this.t-car.born}
         continue
@@ -236,7 +304,9 @@ export class City{
       out.reservations--
       // Some trips end at a nearby driveway just beyond the junction.
       // The number of blocks is drawn once, independently of player actions.
-      if(--car.blocks===0&&!out.exit){
+      // Campus trips park after a loop segment instead of circling repeatedly.
+      const onLoop=car.road.name==='Ring Rd'&&car.road.length>800
+      if((--car.blocks===0||onLoop)&&!out.exit&&!car.event){
         this.cleared++
         this.journey+=this.t-car.born
         continue
@@ -245,7 +315,7 @@ export class City{
       car.road=out
       car.fromRight=car.turn
       car.turn=false
-      car.wantsTurn=!out.exit&&!!out.links[1]&&car.route()<.26
+      chooseRoute(car,out,out.exit?1:car.route())
       out.lanes[0].push(car)
     }
     this.wait+=this.stopped*DT

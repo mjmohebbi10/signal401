@@ -56,9 +56,12 @@ export function local(node,d,s,offset){
 }
 export const CLEAR=96,BEND=70
 function connector(node,d,arm,k){
-  const from=local(node,d,-BEND,k?33:11),to=sample(arm.route,BEND,k?33:11)
+  // Straight and left movements share the inside lane. Only right turns
+  // use the curb lane, including at the receiving end of a turn.
+  const offset=k%2?33:11
+  const from=local(node,d,-BEND,offset),to=sample(arm.route,BEND,offset)
   const length=Math.hypot(to.x-from.x,to.y-from.y)
-  const tangent=length*(k?.39:.34)
+  const tangent=length*(arm.d===(d+2)%4?.34:.39)
   const pts=[]
   for(let i=0;i<=20;i++){
     const t=i/20,u=1-t
@@ -82,9 +85,10 @@ for(const node of nodes){
   for(const arm of arms.filter(Boolean)){
     const d=arm.d
     // A T junction with no straight continuation splits left and right.
-    const main=arms[(d+2)%4]||arms[(d+1)%4]
-    const right=arms[(d+3)%4]
-    arm.links=[connector(node,d,main,0),right?connector(node,d,right,1):null]
+    const straight=arms[(d+2)%4],left=arms[(d+1)%4],right=arms[(d+3)%4]
+    arm.links=[connector(node,d,straight||left,0),right?connector(node,d,right,1):null,
+      straight&&left?connector(node,d,left,2):null,
+      straight&&left?connector(node,d,straight,3):null]
   }
 }
 export function roadPosition(r,s,y=0){
@@ -114,7 +118,7 @@ export function makeNetwork(){
       if(a.other!=null)return junctions[Math.floor(a.other/10)].roads[a.other%10]
       if(!exits.has(a)){
         const exit={exit:true,name:a.name,route:a.route,length:a.route.length,d:a.d,node:road.node,
-          lanes:[[],[]],out:[null,null],reservations:0}
+          lanes:[[],[]],out:[null,null,null,null],reservations:0}
         exits.set(a,exit);roads.push(exit)
       }
       return exits.get(a)

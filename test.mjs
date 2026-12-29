@@ -88,7 +88,8 @@ console.log('Metres in six seconds [University east, University west, Phillip no
 const turnCity=new City(8,false),turnRules=defaults()
 for(const r of turnCity.roads){r.lanes=[[],[]];r.entry=false;r.source=0}
 const road=turnCity.nodes[0].roads[2]
-const turning={...turnCity.vehicle(),road,s:-230,ratio:1,v:40,wantsTurn:true}
+// Choose a through trip so this driver continues after the turn instead of parking.
+const turning={...turnCity.vehicle(),road,blocks:2,s:-230,ratio:1,v:40,wantsTurn:true}
 road.lanes[0].push(turning)
 turnRules.limits['University Ave W']=80
 turnRules.limits['Phillip St']=30
