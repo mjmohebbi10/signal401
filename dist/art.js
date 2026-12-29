@@ -237,5 +237,5 @@ export function buildMap(){
         c.drawImage(img,i*size-1/res,j*size-1/res,size+2/res,size+2/res)
       }
   }
-  return {draw,mini,windows,lights,roads}
+  return {draw,mini,windows,lights,roads,roofs:data.roof,trees}
 }

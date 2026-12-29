@@ -1,3 +1,4 @@
+import {daylightAt,illuminate} from './daylight.js'
 import {carStreet,turningLeft,kmh,W,H,local,position,signal,clamp,smooth,mix} from './simulation.js'
 import {edges,sample,roadPosition} from './network.js'
 import {buildMap,box,dot,line,glow,vehicle} from './art.js'
@@ -95,11 +96,10 @@ export class View{
     const visible=(x,y,r=55)=>x>origin.x-r&&y>origin.y-r&&x<origin.x+w/z+r&&y<origin.y+h/z+r
     c.setTransform(z*dpr,0,0,z*dpr,-origin.x*z*dpr,-origin.y*z*dpr)
     this.map.draw(c,origin,w,h,z,dpr)
-    const hour=m.hour,dark=1-smooth((hour-5)/2.75)*smooth((20.5-hour)/3)
-    const warmth=Math.max(0,1-Math.min(Math.abs(hour-6.35),Math.abs(hour-18.8))/1.7)
-    if(warmth)box(c,0,0,W,H,'rgba(255,151,56,'+warmth*.22+')')
+    const hour=m.hour,light=daylightAt(hour),dark=light.dark
+    this.sky=light
+    illuminate(c,this.map,origin,w,h,z,light)
     if(dark>.001){
-      box(c,0,0,W,H,'rgba(5,16,49,'+dark*.76+')')
       c.save();c.globalAlpha=dark;c.globalCompositeOperation='screen'
       for(const [x,y,w] of this.map.windows)if(visible(x,y))box(c,x,y,w,4,'#ffd885cc')
       for(const [x,y] of this.map.lights)if(z>.14&&visible(x,y,90)){
@@ -171,8 +171,8 @@ export class View{
       const carScale=Math.max(1,.39/z)
       c.scale(carScale,carScale)
       vehicle(c,car.paint,car.kind,car.v<4,dark)
-      if((car.turn&&!car.bypass||turningLeft(car)&&car.s>-320)&&Math.floor(m.t*2)%2){
-        const y=car.turn?5:-5
+      if((car.change||(car.turn||turningLeft(car))&&car.s>-320)&&Math.floor(m.t*2.6)%2){
+        const y=car.lane===1?5:-5
         for(const x of [-9,9]){dot(c,x,y,2.2,'#ffcd42');glow(c,x,y,7,'#ffa920c0')}
       }
       c.restore()
