@@ -1,4 +1,4 @@
-import {W,H,xs,ys,streets,avenues,local,position,signal,clamp,smooth,mix} from './simulation.js'
+import {carStreet,kmh,W,H,xs,ys,streets,avenues,local,position,signal,clamp,smooth,mix} from './simulation.js'
 import {buildMap,box,dot,line,glow,vehicle} from './art.js'
 
 export class View{
@@ -10,6 +10,7 @@ export class View{
     this.map=buildMap()
     this.targets=[]
     this.follow=null
+    this.tags=[]
     this.zoom=1
     this.resize()
   }
@@ -88,6 +89,15 @@ export class View{
       c.restore()
     }
     this.targets=[]
+    this.tags=[]
+    this.peak=-1
+    const displaySpeeds=performance.now()<this.showUntil
+    const readings=[]
+    if(displaySpeeds){
+      const x=streets.indexOf(this.street),y=avenues.indexOf(this.street)
+      if(x>=0)box(c,xs[x]-44,0,88,H,'#62f3be21')
+      if(y>=0)box(c,0,ys[y]-44,W,88,'#62f3be21')
+    }
     for(const n of m.nodes){
       if(!visible(n.x,n.y,180))continue
       for(const person of n.people){
@@ -118,7 +128,10 @@ export class View{
       }
     }
     for(const p of cars){
+      const onStreet=carStreet(p.car)===this.street
+      if(onStreet)this.peak=Math.max(this.peak,p.car.v)
       if(!visible(p.x,p.y,90))continue
+      if(displaySpeeds&&onStreet&&!p.car.crash&&p!==followed)readings.push(p)
       const car=p.car
       c.save();c.translate(p.x,p.y);c.rotate(p.a)
       if(p===followed){
@@ -131,16 +144,20 @@ export class View{
     }
     if(m.incident)this.emergency(m,dark)
     // Labels have a fixed screen size so they stay readable at every zoom.
-    const label=(x,y,str,angle=0)=>{
+    const label=(x,y,street,junction,axis)=>{
+      const angle=axis?-Math.PI/2:0
+      const active=street===this.street
+      const str=street+' · '+this.limits[street]
       if(!visible(x,y,45))return
       c.save();c.translate(x,y);c.rotate(angle);c.scale(1/z,1/z)
       c.font='600 12px Arial';c.textAlign='center';c.textBaseline='middle'
       const width=c.measureText(str).width+16
-      box(c,-width/2,-10,width,20,'#172435bb',6)
+      this.tags.push({street,junction,axis,x,y,w:axis?21:width,h:axis?width:21})
+      box(c,-width/2,-10,width,20,active?'#145448f5':'#172435dc',6)
       c.fillStyle='#f6f9fc';c.fillText(str,0,1);c.restore()
     }
-    for(const [i,x] of xs.entries())for(let y of [287,790,1320])label(x,y,streets[i],-Math.PI/2)
-    for(const [i,y] of ys.entries())for(let x of [245,840,1500,2095])label(x,y,avenues[i])
+    for(const [i,x] of xs.entries())for(let y of [287,790,1320])label(x,y,streets[i],i+(y>790?3:0),1)
+    for(const [i,y] of ys.entries())for(let x of [245,840,1500,2095])label(x,y,avenues[i],i*3+(x<840?0:x>1500?2:1),0)
     for(const n of m.nodes){
       if(!visible(n.x,n.y,155))continue
       const x=n.x+81,y=n.y-84,isActive=selected===n.id
@@ -152,6 +169,20 @@ export class View{
       c.fillStyle=isActive?'#102938':'white';c.fillText(n.id+1,0,.7)
       c.restore()
       this.targets.push({node:n,x,y})
+    }
+    // Offset the readout to the right side of the car, clear of the lanes.
+    const badges=[]
+    for(const p of readings.sort((a,b)=>b.car.v-a.car.v)){
+      const x=p.x-Math.sin(p.a)*64/z,y=p.y+Math.cos(p.a)*64/z
+      if(badges.some(b=>Math.abs(x-b.x)*z<72&&Math.abs(y-b.y)*z<28))continue
+      badges.push({x,y})
+      c.save();c.translate(x,y);c.scale(1/z,1/z)
+      line(c,[0,0,Math.sin(p.a)*55,-Math.cos(p.a)*55],'#80ffdabc',1.5)
+      box(c,-30,-10,60,20,'#102835f5',6)
+      c.font='bold 11px Arial';c.textAlign='center';c.textBaseline='middle'
+      c.fillStyle='#85ffcf';c.fillText(Math.round(kmh(p.car.v))+' km/h',0,1)
+      c.restore()
+      if(badges.length===6)break
     }
     this.miniMap(m,selected)
   }

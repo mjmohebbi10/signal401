@@ -1,4 +1,4 @@
-import {City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
+import {carStreet,streetAt,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
 import {View} from './view.js'
 const $=id=>document.getElementById(id)
 const shapes={
@@ -36,14 +36,42 @@ $('dismiss').onclick=$('ok').onclick=()=>$('modal').close()
 $('help').onclick=()=>dialog('How to play',`
 <p><b>Keep Cedar Heights moving.</b> The six intersections share traffic. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
+<p><b>Set a street limit.</b> Choose either street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to all five streets. Speed tags show actual km/h. Cars accelerate over time and brake for queues, signals and turns.</p>
 <p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars use the outside lane for right turns.</p>
 <p><b>Practice.</b> Change the clock to jump to a time of day. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
 <p><b>Challenge.</b> Beat the default 50 km/h, 30-second green plan on the same five minutes of traffic. Incidents are disabled and the clock runs at simulation time. Time selection returns to practice.</p>
 <p>Cedar Heights is fictional. Its demand, speeds and emergency response are simplified for play.</p>`)
 for(const n of city.nodes)$('junction').add(new Option((n.id+1)+' · '+n.name,n.id))
+let axis=0
+const street=()=>streetAt(city.nodes[selected],axis)
+function previewSpeed(){
+  view.showUntil=performance.now()+8500
+}
+function chooseStreet(d){
+  axis=d
+  controls()
+  previewSpeed()
+}
+$('east').onclick=()=>chooseStreet(0)
+$('north').onclick=()=>chooseStreet(1)
+$('citywide').onclick=()=>{
+  for(const name in rules.limits)rules.limits[name]=rules.limits[street()]
+  controls()
+  previewSpeed()
+}
 function controls(){
+  view.street=street()
+  view.limits=rules.limits
+  for(const [d,id] of ['east','north'].entries()){
+    value(id,streetAt(city.nodes[selected],d))
+    $(id).setAttribute('aria-pressed',d===axis)
+  }
+  $('limit').setAttribute('aria-label',street()+' speed limit')
+  const same=Object.values(rules.limits).every(v=>v===rules.limits[street()])
+  $('citywide').disabled=same
+  value('citywide',same?'Citywide':'Apply citywide')
   $('junction').value=selected
-  for(const [id,val] of [['limit',rules.speed],['ew',rules.greens[selected][0]],['ns',rules.greens[selected][1]]]){
+  for(const [id,val] of [['limit',rules.limits[street()]],['ew',rules.greens[selected][0]],['ns',rules.greens[selected][1]]]){
     const input=$(id)
     input.value=val
     input.style.setProperty('--pct',(val-input.min)*100/(input.max-input.min)+'%')
@@ -55,7 +83,7 @@ function sync(){
 }
 $('all').onchange=sync
 for(const id of ['limit','ew','ns'])$(id).oninput=()=>{
-  if(id==='limit')rules.speed=+$(id).value
+  if(id==='limit'){rules.limits[street()]=+$(id).value;previewSpeed()}
   else rules.greens[selected][id==='ew'?0:1]=+$(id).value
   sync();controls()
 }
@@ -192,9 +220,21 @@ canvas.onpointerup=e=>{
   if(dragged||pointers.size)return
   const pt=relative(e),p=view.world(pt.x,pt.y)
   const dist=o=>Math.hypot(p.x-o.x,p.y-o.y)*view.zoom
-  const hit=view.targets.filter(o=>dist(o)<(o.node?22:Math.max(14*view.zoom,15))).sort((a,b)=>dist(a)-dist(b))[0]
+  const tag=view.tags.find(o=>Math.abs(p.x-o.x)*view.zoom<o.w/2&&Math.abs(p.y-o.y)*view.zoom<o.h/2)
+  const hit=tag||view.targets.filter(o=>dist(o)<(o.node?22:Math.max(14*view.zoom,15))).sort((a,b)=>dist(a)-dist(b))[0]
   if(hit?.node){select(hit.node.id);fold(false)}
-  else view.follow=hit?.car||null
+  else if(hit?.street){
+    view.follow=null
+    selected=hit.junction
+    chooseStreet(hit.axis)
+    fold(false)
+  }else{
+    view.follow=hit?.car||null
+    if(view.follow){
+      selected=view.follow.road.node.id
+      chooseStreet(Number(carStreet(view.follow)===streetAt(city.nodes[selected],1)))
+    }
+  }
 }
 canvas.onwheel=e=>{
   e.preventDefault()
@@ -248,7 +288,12 @@ function stats(){
   const drillName=city.incident?'Find crash':'Crash drill'
   if($('drill').lastChild.textContent!==drillName)$('drill').lastChild.textContent=drillName
   $('follow').hidden=!view.follow
-  if(view.follow)$('follow').querySelector('span').textContent='Car '+view.follow.id+' · '+Math.round(view.follow.v*.72)+' km/h'
+  if(view.follow){
+    const name=carStreet(view.follow)
+    $('follow').querySelector('span').textContent=name+' · '+Math.round(kmh(view.follow.v))+' km/h · Limit '+rules.limits[name]
+  }
+  const peak=view.peak
+  value('actual',peak<0?'No cars':('Fastest '+Math.round(kmh(peak))+' km/h'))
 }
 function frame(now){
   if(running&&!$('modal').open)elapsed+=Math.min(.25,(now-last)/1000)*rate

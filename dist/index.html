@@ -28,9 +28,17 @@
       <div class="rules">
         <label>East–west green <output id="ewVal"></output><input id="ew" type="range" min="10" max="60" step="5"></label>
         <label>North–south green <output id="nsVal"></output><input id="ns" type="range" min="10" max="60" step="5"></label>
-        <label>City speed limit <output id="limitVal"></output><input id="limit" type="range" min="30" max="80" step="5"></label>
+
       </div>
       <div class="line"><label class="check"><input type="checkbox" id="all"> Sync all lights</label><button class="text" id="defaults">Reset rules</button></div>
+      <div class="rules speed">
+        <div class="line"><b>Speed limit</b><output id="limitVal"></output></div>
+        <div class="streets" role="group" aria-label="Street to adjust">
+          <button id="east"></button><button id="north"></button>
+        </div>
+        <input id="limit" aria-label="Street speed limit" type="range" min="30" max="80" step="5">
+        <div class="line"><span id="actual"></span><button class="text" id="citywide" title="Copy this speed limit to all five streets">Apply citywide</button></div>
+      </div>
       <div class="mission">
         <div class="line"><b id="mode">Practice</b><button id="drill" title="Simulate a collision in practice"><i data-icon="hazard"></i>Crash drill</button></div>
         <p id="goal">Keep cars moving and give pedestrians time to cross.</p>

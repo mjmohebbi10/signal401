@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import {City, DT, defaults, position, signal} from './dist/simulation.js'
+import {carStreet,kmh,City, DT, defaults, position, signal} from './dist/simulation.js'
 
 // Exercise several full day/night cycles at both extremes of the speed slider.
 for(const [hour,speed] of [[8,50],[22,80],[17,30],[6,80]]){
   const city=new City(hour,true,55), plan=defaults()
-  plan.speed=speed
+  for(const name in plan.limits)plan.limits[name]=speed
   let turns=0,incidents=0,lastCrash=-Infinity,maxSpeed=0
   for(let tick=0;tick<2000/DT;tick++){
     const before=city.incident
@@ -60,3 +60,39 @@ assert.deepEqual(base,run(30))
 assert.equal(base[0],alternative[0])
 assert.notEqual(base[1],alternative[1])
 console.log('Challenge [arrivals including initial cars, car-seconds stopped, trips]',base,alternative)
+
+// Isolate the limit from congestion. Identical cars start at 30 km/h with
+// a clear green. Only King St changes, in both directions.
+function clearRoad(limit){
+  const city=new City(8,false),rules=defaults()
+  for(const r of city.roads){r.lanes=[[],[]];r.entry=false}
+  const cars=[city.nodes[0].roads[0],city.nodes[0].roads[2],city.nodes[1].roads[1]].map(road=>{
+    const car={...city.vehicle(),road,s:-400,v:30/.72,ratio:1,wantsTurn:false}
+    road.lanes[0].push(car)
+    return car
+  })
+  rules.limits['King St']=limit
+  for(let i=0;i<6/DT;i++)city.step(rules)
+  assert.deepEqual(cars.map(carStreet),['King St','King St','Cedar Ave'])
+  assert.deepEqual(cars.map(car=>Math.round(kmh(car.v))),[limit,limit,50])
+  return cars.map(car=>Math.round((car.s+400)/5))
+}
+const slow=clearRoad(30),fast=clearRoad(80)
+assert(fast[0]>slow[0] && fast[1]>slow[1])
+assert.equal(slow[2],fast[2])
+console.log('Metres in six seconds [King east, King west, Cedar south]',{slow,fast})
+
+// Check that a turn through the last junction adopts the destination limit.
+const turnCity=new City(8,false),turnRules=defaults()
+for(const r of turnCity.roads){r.lanes=[[],[]];r.entry=false}
+const road=turnCity.nodes[5].roads[0]
+const turning={...turnCity.vehicle(),road,s:-230,ratio:1,v:40,wantsTurn:true}
+road.lanes[0].push(turning)
+turnRules.limits['Queen St']=80
+turnRules.limits['Pine Rd']=30
+for(let i=0;i<9/DT;i++){
+  turnCity.step(turnRules)
+  assert(turning.v>20)
+}
+assert.equal(carStreet(turning),'Pine Rd')
+assert.equal(Math.round(kmh(turning.v)),30)

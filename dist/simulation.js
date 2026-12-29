@@ -3,7 +3,9 @@ export const DT = .05, W = 2340, H = 1580, DX = 660, DY = 540
 export const xs = [510,1170,1830], ys = [520,1060]
 export const streets = ['Birch St','Cedar Ave','Pine Rd'], avenues = ['King St','Queen St']
 export const directions = [[1,0],[0,1],[-1,0],[0,-1]]
-export const defaults = () => ({speed:50, greens:Array.from({length:6},()=>[30,30])})
+export const streetNames = [...avenues,...streets]
+export const streetAt = (node,d) => d%2 ? streets[node.col] : avenues[node.row]
+export const defaults = () => ({limits:Object.fromEntries(streetNames.map(name=>[name,50])), greens:Array.from({length:6},()=>[30,30])})
 export const clamp = (n,a,b) => Math.max(a,Math.min(n,b))
 export const mix = (a,b,t) => a+(b-a)*t
 export const smooth = t => (t=clamp(t,0,1),t*t*(3-2*t))
@@ -14,6 +16,15 @@ export function rng(seed) {
 const STOP=-81, SPLIT=-204, BEND=56, RADIUS=23
 const TURN_END=-BEND+RADIUS*Math.PI/2
 const SPACE=31, CLEAR=87
+// Five map units per metre. Multiply map units/second by 3.6/5 for km/h.
+export const kmh = v => v*.72
+export function carStreet(car){
+  const {node,d}=car.road
+  return streetAt(node,d+Number(car.turn&&car.s>=TURN_END))
+}
+function cruise(car,rules){
+  return rules.limits[carStreet(car)]*car.ratio/.72
+}
 export function local(node,d,s,y){
   const [dx,dy]=directions[d]
   return {x:node.x+dx*s-dy*y,y:node.y+dy*s+dx*y,a:d*Math.PI/2}
@@ -168,8 +179,8 @@ export class City{
         if(r.pending.length&&(!main.length||main.at(-1).s>=-r.length+SPACE)){
           const car=r.pending.shift()
           car.s=-r.length
-          car.v=rules.speed*car.ratio/0.72
           car.road=r
+          car.v=cruise(car,rules)
           main.push(car)
         }
         this.stopped+=r.pending.length
@@ -191,7 +202,10 @@ export class City{
 
           if(!k&&right.length&&right.at(-1).s<SPLIT+65&&car.s<right.at(-1).previous)
             limit=Math.min(limit,right.at(-1).s-SPACE)
-          if(!k&&car.wantsTurn&&!car.crash&&car.s<=SPLIT)limit=Math.min(limit,SPLIT)
+          // The split is a lane change, not a stop line. Brake only if the
+          // receiving lane is full, and otherwise carry speed into the lane.
+          const splitting=!k&&car.wantsTurn&&!car.crash&&car.s<=SPLIT
+          if(splitting&&right.length&&right.at(-1).s<SPLIT+SPACE)limit=Math.min(limit,SPLIT)
           if(car.s<=STOP && (signal(r.node,r.d%2)!==2||!this.free(out)))limit=Math.min(limit,STOP)
           // Check the car ahead even across the boundary between two blocks.
           if(out&&car.s>STOP&&out.lanes[0].length){
@@ -201,14 +215,15 @@ export class City{
           }
           limit=car.crash?car.s:Math.max(car.s,limit)
           const gap=Math.max(0,limit-car.s)
-          const target=rules.speed*car.ratio/0.72
-          const corner=k?Math.sqrt(25**2+40*Math.max(0,-BEND-car.s)):Infinity
+          const target=cruise(car,rules)
+          const corner=(k||splitting)&&car.s<TURN_END?Math.sqrt(25**2+40*Math.max(0,-BEND-car.s)):Infinity
           const follow=leader?Math.max(0,(leader.s-SPACE-car.s)/.85):Infinity
           const desired=Math.min(target,corner,follow,Math.sqrt(42*gap))
           car.v=Math.min(gap/DT,clamp(desired,car.v-24*DT,car.v+13*DT))
           if(gap<.05)car.v=0
           const previous=car.s
           car.s=gap<.05?limit:Math.min(limit,car.s+car.v*DT)
+          if(splitting)car.s=Math.min(car.s,SPLIT)
           if(previous<=STOP&&car.s>STOP&&out)out.reservations++
           if(car.v<1)this.stopped++
           if(car.s>=(k?TURN_END+CLEAR-BEND:CLEAR)){
@@ -235,7 +250,7 @@ export class City{
       const e=this.exits[i],car=e.car
       e.px=e.x
       e.py=e.y
-      car.v=clamp(rules.speed*car.ratio/.72,car.v-24*DT,car.v+13*DT)
+      car.v=clamp(cruise(car,rules),car.v-24*DT,car.v+13*DT)
       for(let j=i-1;j>=0;j--){
         const lead=this.exits[j]
         if(lead.d!==e.d||lead.car.road.node!==car.road.node||lead.car.turn!==car.turn)continue
