@@ -26,7 +26,8 @@ export function drawHorizon(canvas,hour,light){
   const sky=c.createLinearGradient(0,0,0,h*.91)
   palette.forEach((v,i)=>sky.addColorStop([0,.35,.66,1][i],v))
   c.fillStyle=sky;c.fillRect(0,0,w,h)
-  const cx=w*.463
+  // Leave space for the wait comparison on the right.
+  const cx=w*.389
   const u=h/88
   const x=cx+(east?1:-1)*(glow*18+Math.sin(hour*.31)*21)*u
   const y=h*(.34+.16*glow+.11*rose+.09*dark)
@@ -95,8 +96,8 @@ export function drawHorizon(canvas,hour,light){
   }
   // The wings fade into the dashboard so text and live scores stay readable.
   const shade=c.createLinearGradient(0,0,w,0)
-  const tight=w<820
-  for(const [stop,alpha] of [[0,1],[.17,.98],[.28,.88],[.39,tight?.62:.14],[.46,tight?.38:0],[.52,tight?.7:.16],[.64,.93],[.78,.99],[1,1]])
+  const tight=w<1160
+  for(const [stop,alpha] of [[0,1],[.18,.98],[.26,.89],[.34,tight?.72:.18],[.385,tight?.68:0],[.426,tight?.74:.25],[.48,.88],[.62,.98],[1,1]])
     shade.addColorStop(stop,'rgba(17,31,49,'+alpha+')')
   c.fillStyle=shade;c.fillRect(0,0,w,h)
 }

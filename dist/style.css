@@ -404,12 +404,11 @@ header{gap:12px;padding-inline:clamp(12px,2vw,28px);background:#0b1726}
 #modes i,.aiHeading i{color:var(--lilac)}
 #dashboard{position:relative;min-height:84px}
 #horizon{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
-#scoreCard,#matchCard{background:none;text-shadow:0 1px 4px #061223;border-radius:12px}
-#scoreCard:hover,#matchCard:hover{background:#ffffff0a}
+#scoreCard{background:none;text-shadow:0 1px 4px #061223;border-radius:12px}
+#scoreCard:hover{background:#ffffff0a}
 #objective>span{display:block;max-width:305px;line-height:1.35}
 #tips{border-radius:12px}
 #tips span:last-child{font-size:14px}
-#matchCard{flex:1;justify-content:flex-start;gap:clamp(18px,3vw,50px);padding:5px 0;text-align:left;min-width:0}
 #matchHeading{flex:1;font-size:15px;font-weight:500}
 #matchHeading strong{font-size:19px;letter-spacing:-.3px;display:block}
 #lead{display:block;color:#f8e4f8;font-variant-numeric:tabular-nums}
@@ -513,7 +512,6 @@ body[data-mode=auto] .mission p{display:block}
  #metrics{justify-content:space-between}
  #dashboard{min-height:68px}
  #scoreCard{gap:2px 8px}
- #matchCard{display:block;line-height:1.25}
  #matchHeading strong{font-size:14px}
  #lead{font-size:12px}
  #tallies{margin-top:3px;gap:12px;text-align:left}
@@ -533,7 +531,7 @@ body[data-mode=auto] .mission p{display:block}
  #metrics{grid-row:3}
  #metrics b{font-size:15px}
  #horizon{opacity:.46}
- #scoreCard,#matchCard{text-shadow:0 1px 3px #0b1726}
+ #scoreCard{text-shadow:0 1px 3px #0b1726}
  #matchHeading strong{font-size:13px}
  #tips span:last-child{font-size:12px}
  #tips small{font-size:10px}
@@ -565,4 +563,50 @@ body[data-mode=auto] .mission p{display:block}
  .duelTime{display:block}
  .duelTime .select{max-width:none;margin-top:5px}
  #watchPicker select{font-size:14px}
+}
+
+/* Keep the comparison and incident feedback visible at every playback speed. */
+#scoreCard{font-variant-numeric:tabular-nums}
+.readout small{display:block;margin-top:2px;font-size:11px;font-weight:500;color:#ecf2fa}
+#waitBox{min-width:138px}
+#crashBox,#caughtBox{min-width:76px}
+#matchHeading{line-height:1.35}
+#scoreLine{color:#e2ecf7}
+#info .formula strong{color:var(--mint)}
+#info .scoreWait{font-size:14px;color:#edf4ff}
+#info .scoreWait b{color:var(--mint)}
+@media(max-width:980px) and (min-width:761px){
+ #objective>span{display:block}
+ #objective strong{font-size:14px}
+ #waitBox{min-width:118px}
+ #scoreCard{gap:10px}
+}
+@media(max-width:760px){
+ #scoreCard{grid-template-columns:auto minmax(max-content,1.6fr) 1fr 1fr}
+ #matchHeading{grid-column:2/5}
+ #tallies{grid-column:3/5;margin-top:0;justify-content:space-between}
+ #tallies small{font-size:10px}
+ #waitBox,#crashBox,#caughtBox{min-width:0}
+ .readout small{font-size:10px}
+ #lead{font-size:11px}
+ #scoreCard .readout b{font-size:13px}
+ #dashboard{padding-block:6px}
+}
+@media(max-width:490px){
+ #tips span:last-child{display:none}
+ #tips i{display:inline-flex}
+ #tips{padding:7px}
+ #tallies small{font-size:0}
+ #tallies small::before{font-size:10px}
+ #yourLabel::before{content:"You"}
+ #otherLabel::before{content:"AI"}
+ #tallies{gap:5px}
+ #tallies b{font-size:12px;white-space:nowrap}
+}
+@media(max-width:380px){
+ #scoreCard{gap:2px 5px}
+ .readout small{font-size:9px}
+ #dashboard{gap:5px;padding-inline:6px}
+ #tips{padding:4px}
+ #tallies b{font-size:10px}
 }

@@ -20,9 +20,11 @@ export function setMode(mode,match){
   document.body.dataset.mode=mode
   for(const id of ['manual','auto','duel'])$(id).setAttribute('aria-pressed',String(mode===id))
   for(const id of ['manualGreens','manualActions'])$(id).hidden=mode==='auto'
-  $('scoreCard').hidden=!!match
-  $('matchCard').hidden=!match
-  $('police').hidden=!!match
+  const duel=!!match?.duel
+  $('objective').hidden=duel
+  $('matchHeading').hidden=!duel
+  $('tallies').hidden=!duel
+  for(const id of ['police','crashBox','caughtBox'])$(id).hidden=duel
   $('intelligence').hidden=!match
   $('speedLock').hidden=mode==='manual'
   document.querySelector('.speed').hidden=!!match
@@ -33,7 +35,6 @@ export function setMode(mode,match){
   set('otherLabel',b+' · stopped')
   set('aiLabel',level(match)+' AI')
   $('watchPicker').hidden=match.duel
-  $('matchCard').title='Compare total waiting and completed trips'
 }
 export function matchStats(m,id,timer,finished){
   const n=m.ai.city.nodes[id],pair=m.ai.rules.greens[id],waiting=queueCounts(n)
@@ -101,6 +102,7 @@ export function matchReport(m,end){
     ['Lane changes for traffic',fmt(a.queueChanges),fmt(b.queueChanges)],
     ['Cars on roads',fmt(a.onRoad),fmt(b.onRoad)]
   ]
+  if(!m.duel)rows.push(['Crashes',a.crashes,b.crashes],['Drivers caught',a.patrol.caught,b.patrol.caught])
   const gap=a.nodes.map((n,i)=>({name:n.name,id:i,diff:n.wait-b.nodes[i].wait})).sort((x,y)=>y.diff-x.diff)
   const best=gap.at(-1),worst=gap[0]
   const example=(j,text)=>Math.abs(j.diff)<.5?'':`<button class="jump" data-spot="${j.id}"><span>${text} · ${time(Math.abs(j.diff))}</span><strong>#${j.id+1} · ${j.name}</strong></button>`
@@ -112,6 +114,6 @@ export function matchReport(m,end){
     <table class="compare"><thead><tr><th>After ${time(a.t)}</th><th>${left}</th><th>${right}</th></tr></thead><tbody>${rows.map(row=>'<tr><th>'+row[0]+'</th><td>'+row[1]+'</td><td>'+row[2]+'</td></tr>').join('')}</tbody></table>
     ${worst.diff>.5?example(worst,'Most extra waiting'):''}
     ${best.diff<-.5?example(best,'Most time saved'):''}
-    <p class="detailText">Both plans received ${fmt(a.arrived)} trips with the same speed limits and no incidents. ${level(m)+' · '+levels[m.ai.level].description} Amber lights and pedestrian crossings still run on both maps.</p>`
-  return {title,html,contest:{mode:m.duel?'duel':'ai_watch',labels:m.duel?['player','ai_'+m.ai.level]:['ai_'+m.ai.level,'fixed_30s']}}
+    <p class="detailText">Both plans received ${fmt(a.arrived)} trips with the same speed limits. ${m.duel?'Incidents are off during duels.':'You can dispatch police while the AI runs the lights.'} ${level(m)+' · '+levels[m.ai.level].description} Amber lights and pedestrian crossings still run on both maps.</p>`
+  return {title,html,contest:{fixed:m.fixed,mode:m.duel?'duel':'ai_watch',labels:m.duel?['player','ai_'+m.ai.level]:['ai_'+m.ai.level,'fixed_30s']}}
 }

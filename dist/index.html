@@ -28,20 +28,17 @@
 </header>
 <section id="dashboard" aria-label="Mission and live score">
   <canvas id="horizon" aria-hidden="true"></canvas>
-  <button id="matchCard" hidden>
-    <span id="matchHeading"><strong id="matchTitle"></strong><span id="lead"></span></span>
-    <span id="tallies">
+  <button id="scoreCard" aria-label="Score and baseline details" title="Compare waiting time and see how you earned your points">
+    <span id="scoreRing"><span><b id="score">50</b><small>SCORE</small></span></span>
+    <span id="objective"><strong id="target">Beat the default lights</strong><span id="scoreLine"></span></span>
+    <span id="matchHeading" hidden><strong id="matchTitle"></strong><span id="lead"></span></span>
+    <span class="readout" id="waitBox"><b id="vsWait">No waits yet</b>Wait vs default<small id="waitPair">0 vs 0 s</small></span>
+    <span class="readout" id="crashBox"><b id="crashes">0</b>Crashes<small id="crashState">All clear</small></span>
+    <span class="readout" id="caughtBox"><b id="caught">0</b>Caught<small id="catchState">On patrol</small></span>
+    <span id="tallies" hidden>
       <span><b id="yourWait"></b><small id="yourLabel"></small></span>
       <span><b id="otherWait"></b><small id="otherLabel"></small></span>
     </span>
-    <span class="results">Details</span>
-  </button>
-  <button id="scoreCard" aria-label="Score and baseline details" title="Compare your results with the default lights">
-    <span id="scoreRing"><span><b id="score">50</b><small>SCORE</small></span></span>
-    <span id="objective"><strong id="target">Beat the default lights</strong><span>Cut wait by 0.5% · Match trips · No crashes · Catch a reckless driver</span></span>
-    <span class="readout"><b id="vsWait">0.0%</b>Wait vs default</span>
-    <span class="readout"><b id="crashes">0</b>Crashes</span>
-    <span class="readout"><b id="caught">0</b>Caught</span>
     <span id="details">Score details</span>
   </button>
   <button id="tips" title="Find the three busiest junctions"><i data-icon="queue"></i><span>Traffic tips<small id="hot"></small></span></button>
@@ -77,7 +74,7 @@
       <div id="actual"></div>
       <div id="speedLock" hidden><i data-icon="lock"></i> Same speed limits for both plans</div>
       <div class="mission">
-        <div class="line"><b id="mode">Practice</b><button id="drill" title="Simulate a collision in practice"><i data-icon="hazard"></i>Crash drill</button></div>
+        <div class="line"><b id="mode">Practice</b><button id="drill" title="Simulate a collision in practice (−10 points)"><i data-icon="hazard"></i>Crash drill</button></div>
         <p id="goal">Cut waiting by 0.5% and finish at least as many trips as the default plan. Avoid crashes and catch a reckless driver.</p>
         <button id="start"><i data-icon="flag"></i><span>Start 5-min challenge</span></button>
       </div>
