@@ -4,6 +4,19 @@ Can changing signal timing reduce the time drivers spend stopped across a networ
 
 Signal 401 is a browser game centred on the University of Waterloo in Ontario. The 3.24 × 2.67 km map contains 24 playable junctions and 51 links spanning about 25.2 km of roads. The network includes University Avenue, Ring Road, Columbia Street, Phillip Street and the streets around Wilfrid Laurier University. Use UW campus for an overview or select a numbered intersection to see its signals. You can change signal timings independently or apply the same plan everywhere. Click a car to follow it, or drag and zoom to watch a whole corridor. The clock menu changes demand and lighting. In practice an hour passes each simulated minute.
 
+[Run locally](#running-locally) · [Try an AI duel](#playing-against-the-ai) · [Reproduce the experiment](#first-experiment) · [Download the data](morning-rush.csv)
+
+## Do longer greens help everyone?
+
+In one five-minute simulation starting at 8 AM, switching every green from 30 to 40 seconds let **58 more vehicles finish their trips**. Pedestrians completed **163 fewer crossings**. Both runs used the same incoming trips, speed limits and police responses.
+
+| Green time | Completed trips | Combined stopped time | Pedestrian crossings |
+| --- | ---: | ---: | ---: |
+| 30 seconds | 2,065 | 202,089.85 car-seconds | 963 |
+| 40 seconds | 2,123 | 197,643.55 car-seconds | 800 |
+
+The longer greens saved about 74 minutes of waiting across all vehicles. A useful follow-up is to try changing just one busy junction while keeping pedestrian crossings near the original total. These results come from the simulated network and synthetic traffic demand.
+
 ## Playing against the AI
 
 Choose **AI mode** to watch all 24 signals respond to traffic. Pick a junction to see the two queue counts and green times. The second city uses fixed 30-second greens. **Score details** compares their stopped time, completed trips and crossings. Police dispatch and crash drills are available while the AI runs the lights. The clock advances an hour per simulation minute in this mode.
@@ -137,3 +150,7 @@ python3 tools/map.py southwest.osm southeast.osm northwest.osm northeast.osm
 The script projects coordinates in metres relative to the northwest corner. The driving network uses simplified centre lines and merges divided carriageways. The two Ring Road arcs use ordered OSM way IDs. Check for geometry or ID changes before rebuilding from a later snapshot.
 
 [dist/network.js](dist/network.js) connects junction arms and measures arc lengths along curves. Speed in km/h divided by 3.6 gives metres per second. The model multiplies this by five map units per metre and integrates at 20 steps per simulated second. In an unobstructed 10-second test on University Avenue West, vehicles cruising at 30, 50 and 80 km/h travelled 83.33, 138.89 and 222.22 metres. The tests calculate displacement from map positions independently of the speed label. The 2× and 5× buttons advance the simulation clock faster without changing simulated velocity.
+
+## Repository history
+
+This repository was imported from 12 saved versions of Signal 401. Each version was split into focused commits for the simulation, interface, tests and documentation. The import dates record when the GitHub history was prepared.
