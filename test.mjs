@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import {City, DT, defaults, position, signal} from './dist/simulation.js'
+
+// Exercise several full day/night cycles at both extremes of the speed slider.
+for(const [hour,speed] of [[8,50],[22,80],[17,30],[6,80]]){
+  const city=new City(hour,true,55), plan=defaults()
+  plan.speed=speed
+  let turns=0,incidents=0,lastCrash=-Infinity,maxSpeed=0
+  for(let tick=0;tick<2000/DT;tick++){
+    const before=city.incident
+    city.step(plan)
+    if(city.incident&&!before){
+      assert(city.t-lastCrash>=400)
+      lastCrash=city.t
+      incidents++
+    }
+    for(const n of city.nodes){
+      if(n.phase===4){
+        assert.equal(signal(n,0)+signal(n,1),0)
+        assert(n.roads.every(r=>r.lanes.every(l=>!l.length||l[0].s<=-81)))
+      }else assert(n.people.every(p=>!p.moving))
+    }
+    for(const r of city.roads){
+      assert(r.reservations>=0)
+      for(const line of r.lanes){
+        for(let i=0;i<line.length;i++){
+          const car=line[i]
+          assert(car.s>=car.previous)
+          if(i&&!car.crash)assert(line[i-1].s-car.s>=30.99)
+          if(car.turn&&car.s>-50&&car.s<-22){
+            assert(Number.isFinite(position(car).x))
+            turns++
+          }
+          maxSpeed=Math.max(maxSpeed,car.v*.72)
+        }
+      }
+    }
+  }
+  assert(incidents>=1&&incidents<=5)
+  assert(turns&&city.crossed>100&&city.cleared>500)
+  assert(maxSpeed<=speed+.01&&maxSpeed>speed*.95)
+  console.log({hour,speed,trips:city.cleared,pedestrians:city.crossed,incidents})
+}
+const drill=new City(8)
+assert(drill.drill(1))
+assert(!drill.drill(1))
+const incident=drill.incident
+for(let i=0;i<46/DT;i++)drill.step(defaults())
+assert(!drill.incident&&!incident.a.crash&&!incident.b.crash)
+assert(!incident.r.lanes[0].includes(incident.b))
+const run=green=>{
+  const city=new City(8,false),plan=defaults()
+  for(const pair of plan.greens)pair[0]=green
+  assert(!city.drill())
+  for(let i=0;i<300/DT;i++)city.step(plan)
+  return [city.id,city.wait,city.cleared]
+}
+const base=run(30),alternative=run(40)
+assert.deepEqual(base,run(30))
+assert.equal(base[0],alternative[0])
+assert.notEqual(base[1],alternative[1])
+console.log('Challenge [arrivals including initial cars, car-seconds stopped, trips]',base,alternative)
