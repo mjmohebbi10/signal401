@@ -41,14 +41,15 @@ export function busiest(city,rules){
 
 // Each plan has one network row and one row per junction. Local stopped
 // times add up to the network total, including queues waiting to enter.
-export function experimentCSV(city,base,settings,original){
+export function experimentCSV(city,base,settings,original,contest=null){
   const columns=['mode','start_hour','elapsed_s','plan','area','junction','name',
     'stopped_car_s','score','trips_finished','mean_finished_trip_s','crossings',
     'crashes','drivers_caught','axis_1','green_1_s_at_export','axis_2','green_2_s_at_export','limits_kmh_at_export','lane_changes_for_traffic']
   const rows=[columns]
-  for(const [label,m,rules] of [['player',city,settings],['default',base,original]]){
-    const run=[m.practice?'practice':'challenge',m.start,m.t.toFixed(2),label]
-    rows.push([...run,'network','','Waterloo simulation',m.wait.toFixed(2),result(m,base).score,
+  const labels=contest?.labels??['player','default']
+  for(const [label,m,rules] of [[labels[0],city,settings],[labels[1],base,original]]){
+    const run=[contest?.mode??(m.practice?'practice':'challenge'),m.start,m.t.toFixed(2),label]
+    rows.push([...run,'network','','Waterloo simulation',m.wait.toFixed(2),contest?'':result(m,base).score,
       m.cleared,m.cleared?(m.journey/m.cleared).toFixed(2):'',m.crossed,m.crashes,m.patrol.caught,'','','','','',m.queueChanges])
     for(const n of m.nodes){
       const axes=n.id===19?['Ring Rd spur','Ring Rd loop']:n.axes
