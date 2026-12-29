@@ -34,13 +34,13 @@ function dialog(title,html){
 }
 $('dismiss').onclick=$('ok').onclick=()=>$('modal').close()
 $('help').onclick=()=>dialog('How to play',`
-<p><b>Keep Cedar Heights moving.</b> The six intersections share traffic. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
+<p><b>Keep Waterloo moving.</b> The six intersections share traffic. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
 <p><b>Set a street limit.</b> Choose either street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to all five streets. Speed tags show actual km/h. Cars accelerate over time and brake for queues, signals and turns.</p>
 <p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars use the outside lane for right turns.</p>
 <p><b>Practice.</b> Change the clock to jump to a time of day. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
 <p><b>Challenge.</b> Beat the default 50 km/h, 30-second green plan on the same five minutes of traffic. Incidents are disabled and the clock runs at simulation time. Time selection returns to practice.</p>
-<p>Cedar Heights is fictional. Its demand, speeds and emergency response are simplified for play.</p>`)
+<p>This fictional map is set in Waterloo, Ontario. Streets, traffic and emergency response are simulated for play.</p>`)
 for(const n of city.nodes)$('junction').add(new Option((n.id+1)+' · '+n.name,n.id))
 let axis=0
 const street=()=>streetAt(city.nodes[selected],axis)

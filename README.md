@@ -1,8 +1,8 @@
-# Signal 401 · Cedar Heights
+# Signal 401 · Waterloo, Ontario
 
 Can changing signal timing reduce the time drivers spend stopped across a network, even when it makes one particular queue longer?
 
-Signal 401 is a browser game set in a fictional Ontario neighbourhood. Six intersections share vehicles. You can change signal timings independently or apply the same plan everywhere. Click a car to follow it, or drag and zoom to watch a whole corridor. The clock menu changes demand and lighting. In practice an hour passes each simulated minute.
+Signal 401 is a browser game set in a fictional neighbourhood in Waterloo, Ontario. Six intersections share vehicles. You can change signal timings independently or apply the same plan everywhere. Click a car to follow it, or drag and zoom to watch a whole corridor. The clock menu changes demand and lighting. In practice an hour passes each simulated minute.
 
 ## Testing a speed limit
 
