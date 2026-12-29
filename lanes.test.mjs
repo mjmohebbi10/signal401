@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import {City,DT,defaults,position} from './dist/simulation.js'
 import {setLane,laneOffset} from './dist/lanes.js'
-import {daylightAt} from './dist/daylight.js'
+import {View} from './dist/view.js'
+import {daylightAt,illuminate} from './dist/daylight.js'
 const rules=defaults()
 function setup(){
   const m=new City(8,false)
@@ -83,4 +84,13 @@ assert.equal(daylightAt(0).dark,1)
 for(let i=0;i<2400;i++){
   for(const prop of ['dark','glow','rose'])
     assert(Math.abs(daylightAt(i/100)[prop]-daylightAt((i+1)/100)[prop])<.02)
+}
+
+// The browser can hide the game in the middle of a sunrise/sunset frame.
+for(const [width,height] of [[1280,0],[0,592],[0,0]]){
+  const canvas={width:2560,height:1184,getBoundingClientRect:()=>({width,height})}
+  const view={canvas,w:1280,h:592}
+  View.prototype.resize.call(view)
+  assert.deepEqual([view.w,view.h,canvas.width,canvas.height],[1280,592,2560,1184])
+  for(const hour of [6,17,18.5])illuminate(null,null,null,width,height,.5,daylightAt(hour))
 }

@@ -52,7 +52,7 @@ function shadowMask(map,origin,w,h,z,light){
 }
 export function illuminate(c,map,origin,w,h,z,light){
   const {glow,dawn,dark,east,rose}=light
-  if(glow<.001&&dark<.001)return
+  if(!(w>0&&h>0&&z>0)||(glow<.001&&dark<.001))return
   c.save()
   c.translate(origin.x,origin.y)
   c.scale(1/z,1/z)

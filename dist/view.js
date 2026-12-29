@@ -26,10 +26,14 @@ export class View{
     this.resize()
   }
   resize(){
-    const {width,height}=this.canvas.getBoundingClientRect()
+    const bounds=this.canvas.getBoundingClientRect()
+    // A hidden tab or a collapsing panel can briefly report no layout area.
+    // Keep the last valid viewport and camera until the map is visible again.
+    if((bounds.width<1||bounds.height<1)&&this.w&&this.h)return
+    const width=Math.max(1,bounds.width),height=Math.max(1,bounds.height)
     this.w=width;this.h=height;this.dpr=Math.min(2,window.devicePixelRatio||1)
-    this.canvas.width=Math.round(width*this.dpr)
-    this.canvas.height=Math.round(height*this.dpr)
+    this.canvas.width=Math.max(1,Math.round(width*this.dpr))
+    this.canvas.height=Math.max(1,Math.round(height*this.dpr))
     this.min=Math.max(width/W,height/H)
     this.defaultZoom=Math.max(this.min,clamp(width/4450,.235,.41))
     this.adjust()
