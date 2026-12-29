@@ -1,5 +1,7 @@
 // Lengths are in map units (5 per metre). The simulation runs at 20 Hz.
 import {campus,rates,arrivalsAt,demandFor,initialCars,sourceRate,turnChance,leftChance} from './demand.js'
+import {SPACE,STOP,movement,turningLeft,chooseRoute,startLane,setLane,arrive,laneOffset,changeLanes} from './lanes.js'
+export {movement,turningLeft} from './lanes.js'
 import {Patrol} from './patrol.js'
 import {nodes,streetNames,makeNetwork,CLEAR,BEND,routePosition} from './network.js'
 export {W,H,local,streetNames} from './network.js'
@@ -17,19 +19,8 @@ export const wrap = t => (t+24)%24
 export function rng(seed) {
   return () => (seed = Math.imul(seed,1664525)+1013904223 >>> 0)/4294967296
 }
-const STOP=-98, SPLIT=-245, SPACE=31
 // Five map units per metre. Multiply map units/second by 3.6/5 for km/h.
 export const kmh = v => v*.72
-// Physical lanes and routes differ. A left turn follows connector 2 from
-// lane 0, or the mandatory bend of connector 0 where the road ends.
-export const movement=car=>car.turn?(car.bypass?3:1):car.left?2:0
-export const turningLeft=car=>!car.road.exit&&!car.turn&&!car.wantsTurn&&
-  (car.left||car.road.links[0].turning)
-function chooseRoute(car,road,roll){
-  car.bypass=false
-  car.wantsTurn=!road.exit&&roll<road.turnChance
-  car.left=!road.exit&&!car.wantsTurn&&roll<road.turnChance+road.leftChance
-}
 export function carStreet(car){
   const r=car.road
   if(r.exit)return r.name
@@ -40,16 +31,12 @@ function cruise(car,rules){
   return rules.limits[carStreet(car)]*car.ratio/.72
 }
 export function position(car,blend=1){
-  const {road:r,turn}=car
-  const s=mix(car.previous??car.s,car.s,blend)
-  const fromStart=s+r.length-CLEAR
-  const t=clamp(turn?(s-SPLIT)/103:fromStart/110,0,1)
-  const offset=11+22*(turn?smooth(t):car.fromRight?1-smooth(t):0)
-  const lateral=car.case?mix(car.lastOffset??car.offset,car.offset,blend):offset
+  const r=car.road,s=mix(car.previous??car.s,car.s,blend)
+  const lateral=laneOffset(car,blend)
   const p=routePosition(r,movement(car),s,lateral+car.crash*2*(car.impact??1))
-  if(car.case)p.a+=Math.atan2((car.offset-(car.lastOffset??car.offset)),Math.max(1.5,car.v*DT))
+  const dy=laneOffset(car,1)-laneOffset(car,0)
+  if(dy)p.a+=Math.atan2(dy,Math.max(2,car.v*DT))
   if(car.crash)p.a+=car.crash*.27*car.impact
-  else if(turn||car.fromRight)p.a+=(turn?1:-1)*Math.atan(22*6*t*(1-t)/(turn?103:110))
   return p
 }
 export function phaseLength(node,rules){
@@ -85,19 +72,23 @@ export class City{
     this.wait=0
     this.crossed=0
     this.leftTurns=0
+    this.laneChanges=0
+    this.queueChanges=0
+    this.preference=rng(771)
     const {junctions,roads}=makeNetwork()
     this.nodes=junctions
     this.roads=roads
     const profile=rates(hour)
     for(const n of this.nodes){
       n.wait=0
+      n.queueChanges=0
       const people=Math.round(6*profile[0]+(campus(n)?7*profile[2]:0))
       for(let j=0;j<people;j++)this.addPerson(n)
       for(const r of n.roads.filter(Boolean)){
         // Leave space for the receiving junction. Rush hour fills the
         // approach back from the stop line with a dense platoon.
         const space=r.length-CLEAR-110
-        const count=Math.min(Math.floor(space/43),Math.floor(initialCars(r,profile)+this.arrivals()))
+        const count=Math.min(Math.floor(space/35),Math.floor(initialCars(r,profile)+this.arrivals()))
         r.queued=0
         r.source=sourceRate(r)
         r.turnChance=turnChance(r)
@@ -109,8 +100,8 @@ export class City{
           chooseRoute(car,r,car.turnRoll)
           car.v=car.s>-152&&signal(n,r.d%2)!==2?0:Math.max(0,Math.min(35,(gap-SPACE)*.85))*car.ratio
           car.road=r
-          car.turn=car.s>SPLIT && car.wantsTurn
-          r.lanes[+car.turn].push(car)
+          setLane(car,startLane(car,r))
+          r.lanes[car.lane].push(car)
         }
       }
     }
@@ -127,7 +118,8 @@ export class City{
     const roll=random()
     return {born:this.t,event,blocks:event?Infinity:1+Math.floor(-Math.log(1-this.destinations())*.98),id:++this.id,paint:Math.floor(random()*12),kind:roll<.12?2:roll<.42?1:0,
       ratio:.87+random()*.13,route:rng(Math.floor(random()*1e9)),
-      turnRoll:random(),wantsTurn:false,turn:false,left:false,v:0,crash:0,fromRight:false}
+      turnRoll:random(),wantsTurn:false,turn:false,left:false,v:0,crash:0,
+      lane:0,preference:event?1:Number(this.preference()<.5),reconsider:0,change:null,required:null}
   }
   addPerson(n){
     const arms=n.arms.filter(Boolean)
@@ -179,20 +171,15 @@ export class City{
     }
   }
   // Reserve the receiving lane before entering the intersection.
-  free(out){
+  free(out,lane){
     if(!out)return true
-    const tail=out.lanes[0].at(-1)
-    return !tail||tail.s+out.length-CLEAR>=SPACE*(1+out.reservations)
+    if(lane==null)return this.free(out,0)||this.free(out,1)
+    const tail=out.lanes[lane].at(-1)
+    return !tail||tail.s+out.length-CLEAR>=SPACE*(1+out.reserved[lane])
   }
   canEnter(r,car,out){
     const n=r.node
-    if(signal(n,r.d%2,r.d)!==2||!this.free(out))return false
-    // The two through lanes merge downstream. Permit one stream at a
-    // time into that receiving lane, with right turns still independent.
-    if(r.links[3]&&out===r.out[0]&&out.reservations){
-      const adjacent=r.lanes[car.turn?0:1]
-      if(adjacent.some(other=>other.s>STOP&&r.out[movement(other)]===out))return false
-    }
+    if(signal(n,r.d%2,r.d)!==2||!this.free(out,car.lane))return false
     const opposite=n.roads[(r.d+2)%4]
     if(!opposite)return true
     const left=turningLeft(car)
@@ -220,24 +207,32 @@ export class City{
     this.patrol.update(this,rules.limits,DT)
     const transfers=[]
     for(const r of this.roads){
-      const [main,right]=r.lanes
       r.queued=0
       if(r.source){
         // Arrivals are drawn independently of queues and patrol activity.
         // Interior sources model trips from driveways. Through traffic has priority.
         if(this.arrivals()<DT*r.source*demandFor(r,demandNow))r.pending.push(this.vehicle())
         const start=-r.length+(r.entry?0:CLEAR)
-        if(r.pending.length&&!r.reservations&&(!main.length||main.at(-1).s>=start+SPACE)){
-          const car=r.pending.shift()
-          car.s=start
-          car.road=r
+        if(r.pending.length){
+          const car=r.pending[0]
           chooseRoute(car,r,car.turnRoll)
-          car.v=main.length?Math.min(cruise(car,rules),Math.max(0,main.at(-1).s-start-SPACE)):cruise(car,rules)
-          main.push(car)
+          const canSpawn=k=>!r.reserved[k]&&(!r.lanes[k].length||r.lanes[k].at(-1).s>=start+SPACE)
+          let k=startLane(car,r)
+          if(!canSpawn(k)&&r.links[3]&&!car.left&&!car.wantsTurn)k=1-k
+          if(canSpawn(k)){
+            r.pending.shift()
+            car.s=start
+            car.road=r
+            setLane(car,k)
+            const lane=r.lanes[k]
+            car.v=lane.length?Math.min(cruise(car,rules),Math.max(0,lane.at(-1).s-start-SPACE)):cruise(car,rules)
+            lane.push(car)
+          }
         }
         this.stopped+=r.pending.length
         r.queued=r.pending.length
       }
+      changeLanes(r,this,DT)
       for(let k=1;k>=0;k--){
         const lane=r.lanes[k]
         let leader=null
@@ -245,47 +240,35 @@ export class City{
           const car=lane[i],route=movement(car),out=r.out[route],link=r.links?.[route]
           const end=r.exit?0:link.end
           car.previous=car.s
-          // A straight driver can use the curb lane to go around a
-          // waiting left-turner. Commit before the lane markings split.
-          if(!r.exit&&!k&&r.links[3]&&!car.event&&!car.left&&!car.wantsTurn&&
-            car.s>=SPLIT-70&&car.s<=SPLIT&&leader&&!car.crash&&
-            (!right.length||right.at(-1).s>SPLIT+SPACE)){
-            car.bypass=main.some(front=>front.s>car.s&&front.s<=STOP&&turningLeft(front))
-          }
-          if(!k&&(car.wantsTurn||car.bypass)&&car.s>=SPLIT&&!car.crash&&
-            (!right.length||right.at(-1).s-car.s>=SPACE)){
-            car.turn=true
-            right.push(car)
-            lane.splice(i--,1)
-            continue
-          }
           let limit=leader?leader.s-SPACE:Infinity
-
-          if(!k&&right.length&&right.at(-1).s<SPLIT+65&&car.s<right.at(-1).previous)
-            limit=Math.min(limit,right.at(-1).s-SPACE)
-          // The split is a lane change, not a stop line. Brake only if the
-          // receiving lane is full, and otherwise carry speed into the lane.
-          const splitting=!k&&(car.wantsTurn||car.bypass)&&!car.crash&&car.s<=SPLIT
-          if(splitting&&right.length&&right.at(-1).s<SPLIT+SPACE)limit=Math.min(limit,SPLIT)
+          for(const other of r.changing){
+            if(other===car||other.change.from!==k)continue
+            if(other.s>car.s)limit=Math.min(limit,other.s-SPACE)
+          }
+          if(car.change){
+            // While straddling the divider, follow the old leader as well.
+            const old=r.lanes[car.change.from].findLast(o=>o.s>car.s)
+            if(old&&car.change.age<car.change.duration*.65)limit=Math.min(limit,old.s-SPACE)
+            limit=Math.min(limit,STOP)
+          }
           if(!r.exit&&car.s<=STOP&&(!leader||leader.s>STOP)&&!this.canEnter(r,car,out))limit=Math.min(limit,STOP)
           // Check the car ahead even across the boundary between two blocks.
-          if(out&&car.s>STOP&&out.lanes[0].length){
-            const next=out.lanes[0].at(-1)
+          if(out&&car.s>STOP&&out.lanes[k].length){
+            const next=out.lanes[k].at(-1)
             const ahead=next.s+out.length-CLEAR
             limit=Math.min(limit,end+ahead-SPACE)
           }
           limit=car.crash?car.s:Math.max(car.s,limit)
           const gap=Math.max(0,limit-car.s)
           const target=cruise(car,rules)
-          const corner=(link?.turning||(splitting&&!car.bypass))&&car.s<link.turnEnd?Math.sqrt(25**2+40*Math.max(0,-BEND-car.s)):Infinity
+          const corner=link?.turning&&car.s<link.turnEnd?Math.sqrt(25**2+40*Math.max(0,-BEND-car.s)):Infinity
           const follow=leader?Math.max(0,(leader.s-SPACE-car.s)/.85):Infinity
           const desired=Math.min(target,corner,follow,Math.sqrt(42*gap))
           car.v=Math.min(gap/DT,clamp(desired,car.v-24*DT,car.v+13*DT))
           if(gap<.05)car.v=0
           const previous=car.s
           car.s=gap<.05?limit:Math.min(limit,car.s+car.v*DT)
-          if(splitting)car.s=Math.min(car.s,SPLIT)
-          if(previous<=STOP&&car.s>STOP&&out)out.reservations++
+          if(previous<=STOP&&car.s>STOP&&out){out.reservations++;out.reserved[k]++}
           if(car.v<1&&!car.event){this.stopped++;r.queued++}
           if(car.s>=end){
             lane.splice(i--,1)
@@ -302,6 +285,7 @@ export class City{
         continue
       }
       out.reservations--
+      out.reserved[car.lane]--
       // Some trips end at a nearby driveway just beyond the junction.
       // The number of blocks is drawn once, independently of player actions.
       // Campus trips park after a loop segment instead of circling repeatedly.
@@ -313,10 +297,9 @@ export class City{
       }
       car.previous=car.s=CLEAR-out.length
       car.road=out
-      car.fromRight=car.turn
-      car.turn=false
       chooseRoute(car,out,out.exit?1:car.route())
-      out.lanes[0].push(car)
+      arrive(car,out,car.lane)
+      out.lanes[car.lane].push(car)
     }
     this.wait+=this.stopped*DT
   }
@@ -331,7 +314,7 @@ export class City{
       const lane=r.lanes[0]
       for(let i=1;i<lane.length;i++){
         const a=lane[i-1],b=lane[i]
-        if(a.event||b.event||a.s>STOP-1||a.s< -310||b.s< -370||a.s-b.s>102)continue
+        if(a.change||b.change||a.event||b.event||a.s>STOP-1||a.s< -310||b.s< -370||a.s-b.s>102)continue
         options.push({a,b,r,score:(r.node.id===preferred?500:0)-(a.s-b.s)+this.chance()*15})
       }
     }
@@ -340,7 +323,6 @@ export class City{
     a.crash=1
     b.crash=-1
     a.impact=b.impact=0
-    if(b.s>SPLIT)b.wantsTurn=false
     a.v=b.v=0
     if(!drill)this.crashes++
     this.incident={r,a,b,drill,start:this.t,s:a.s-12,initial:b.s}
@@ -363,7 +345,7 @@ export class City{
         this.incident=null
         this.nextCrash=this.t+360+this.chance()*540
       }
-    }else if(this.t>=this.nextCrash){
+    }else if(this.t>=this.nextCrash&&this.hour>=5.5){
       if(!this.collision(Math.floor(this.chance()*this.nodes.length)))this.nextCrash=this.t+12
     }
   }

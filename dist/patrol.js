@@ -1,5 +1,6 @@
-// Dispatch events use a separate clock and random stream. Each case owns
-// one approach and may temporarily use its outside lane to pass traffic.
+import {clearSlot,laneOffset,setLane} from './lanes.js'
+// Reckless drivers share the actual lane queues. They accept shorter gaps
+// and change lanes more aggressively than normal drivers.
 const smooth=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t))
 const mix=(a,b,t)=>a+(b-a)*t
 export class Patrol{
@@ -23,29 +24,49 @@ export class Patrol{
   }
   spawn(city,count,preferred=-1,scheduled=false){
     if((!city.practice&&!scheduled)||this.cases.some(item=>!item.finished))return 0
-    const roads=city.roads.filter(r=>!r.exit&&r.length>2050&&r!==city.incident?.r)
+    const roads=city.roads.filter(r=>!r.exit&&r.links[3]&&r.length>2050&&r!==city.incident?.r)
     const candidates=roads.map(r=>({r,rank:this.random()+(r.node.id===preferred?4:0)+(city.practice&&r.lanes[0].length>1?.6:0)}))
     for(const {r} of candidates.sort((a,b)=>b.rank-a.rank)){
       if(this.cases.filter(item=>!item.finished).length>=count)break
       if(this.cases.some(item=>item.r.node===r.node))continue
-      // Enter the outside lane behind a real vehicle where possible.
+      // Look for a gap on either side before adding a driver. Prefer
+      // starting behind a slower car that has space beside it.
+      let spot=null
       const start=Math.max(-r.length+245,-4650)
-      const ahead=r.lanes[0].findLast(c=>c.s>start+100&&c.s< -1600)
+      for(let s=start;s< -1430;s+=17){
+        if(r.changing.some(c=>Math.abs(c.s-s)<155))continue
+        for(const k of [1,0]){
+          const slot=clearSlot(r.lanes[k],s,37,true)
+          if(!slot.safe)continue
+          const pass=slot.ahead<175&&clearSlot(r.lanes[1-k],s,37,true)
+          const weight=(pass?.safe&&pass.ahead>slot.ahead+65?2:0)+(s< -1950?1:0)-(s-start)/5000
+          if(!spot||weight>spot.weight)spot={s,k,at:slot.at,lead:slot.front,weight}
+        }
+        if(spot?.weight>2.5)break
+      }
+      if(!spot)continue
       const car=city.vehicle(true)
-      Object.assign(car,{road:r,s:ahead?ahead.s-92:start,v:49,kind:0,turn:false,wantsTurn:false,
-        paint:this.cases.length?9:1,ratio:1.27+this.random()*.13,offset:33})
-      const item={r,car,scheduled,started:city.t,inside:false,changed:city.t,merges:0,passes:0,lead:ahead}
+      Object.assign(car,{road:r,s:spot.s,v:37,kind:0,paint:this.cases.length?9:1,
+        ratio:1.27+this.random()*.13,reconsider:city.t+.4})
+      setLane(car,spot.k)
+      r.lanes[spot.k].splice(spot.at,0,car)
+      const item={r,car,scheduled,started:city.t,inside:true,merges:0,passes:0,lead:spot.lead}
       car.case=item
       this.cases.push(item)
     }
     this.next=city.practice?city.t+180+this.random()*150:city.t<120?165:Infinity
     return this.cases.length
   }
-  // Outside-lane cars are advanced here. Once merged they are part of the
-  // regular car-following queue, so a cut-in really affects the next driver.
+  // Only a dispatched driver leaves the traffic lanes to pull over.
   detach(item){
     if(!item.inside)return
-    const lane=item.r.lanes[0],index=lane.indexOf(item.car)
+    const car=item.car
+    car.offset=car.lastOffset=laneOffset(car)
+    if(car.change){
+      item.r.changing=item.r.changing.filter(c=>c!==car)
+      car.change=null
+    }
+    const lane=item.r.lanes[car.lane],index=lane.indexOf(car)
     if(index>=0)lane.splice(index,1)
     item.inside=false
   }
@@ -81,9 +102,9 @@ export class Patrol{
   update(city,limits,dt){
     const t=city.t
     this.misses=this.misses.filter(m=>t-m.start<10)
-    if(t>=this.next&&!this.cases.some(e=>!e.finished))this.spawn(city,city.practice&&this.random()<.32?2:1,-1,true)
+    if(t>=this.next&&(!city.practice||city.hour>=5.5)&&!this.cases.some(e=>!e.finished))this.spawn(city,city.practice&&this.random()<.32?2:1,-1,true)
     for(const item of this.cases){
-      const {r,car}=item,lane=r.lanes[0]
+      const {r,car}=item
       car.previous=car.s
       car.lastOffset=car.offset
       if(item.sent){
@@ -100,49 +121,16 @@ export class Patrol{
         if(elapsed>=19)item.done=true
         continue
       }
-      const ending=car.s>=-420||t-item.started>68
-      if(item.inside){
-        car.offset=mix(33,11,smooth((t-item.changed)/.65))
-        if(ending){
-          car.case=null
-          car.offset=undefined
-          car.ratio=.94
-          car.v=Math.min(car.v,limits[r.name]/.72)
-          item.done=true
-          if(!item.finished){
-            this.miss(city,item,limits)
-          }
-          continue
-        }
-        if(t-item.changed>1.75&&car.s< -620){
-          item.lead=lane[lane.indexOf(car)-1]
-          this.detach(item)
-          item.changed=t
-        }else continue
-      }
-      car.offset=mix(11,33,smooth((t-item.changed)/.6))
-      if(!item.merges)car.offset=33
-      const target=limits[r.name]*car.ratio/.72
-      car.v=Math.min(target,car.v+21*dt,Math.sqrt(48*Math.max(0,-315-car.s)))
-      car.s=Math.min(-315,car.s+car.v*dt)
-      const gap=lane.findIndex(c=>c.s<car.s)
-      const index=gap<0?lane.length:gap
-      const front=lane[index-1],rear=lane[index]
-      const safe=(!front||front.s-car.s>35)&&(!rear||car.s-rear.s>32)
-      const chasing=item.lead&&item.lead.road===r&&item.lead.s>=car.s
-      if(item.lead&&!chasing){
-        if(item.lead.road===r)item.passes++
+      if(item.lead&&item.lead.road===r&&car.s>item.lead.s){
+        item.passes++
         item.lead=null
       }
-      if(safe&&(ending||(t-item.changed>1.55&&(!chasing||t-item.changed>5)))){
-
-        lane.splice(index,0,car)
-        item.inside=true
-        item.changed=t
-        item.merges++
-      }else if(!item.finished&&t-item.started>70){
-        // A solid queue can block re-entry. The driver leaves via a driveway.
-        item.finished=item.done=true
+      if(car.s>=-420||t-item.started>68){
+        car.case=null
+        car.ratio=.94
+        car.blocks=2
+        car.v=Math.min(car.v,limits[r.name]/.72)
+        item.done=true
         this.miss(city,item,limits)
       }
     }

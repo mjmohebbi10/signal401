@@ -8,7 +8,7 @@ const advance=seconds=>{
     for(const item of patrol.cases){
       const {car,r}=item
       assert(Number.isFinite(position(car).x))
-      assert.equal(r.lanes[0].filter(c=>c===car).length,Number(item.inside))
+      assert.equal(r.lanes.flat().filter(c=>c===car).length,Number(item.inside))
     }
   }
 }

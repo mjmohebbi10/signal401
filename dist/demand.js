@@ -1,11 +1,11 @@
 // Synthetic weekday. Hour, daytime activity, commuter peak, school arrivals.
 // Separate evening shoulders keep demand falling after the last rush.
 const profile=[
-  [0,.082,0,0],[2,.067,0,0],[4,.059,0,0],[5.5,.05,0,0],[6,.05,0,0],
-  [6.5,.35,.15,.04],[7,.69,.55,.31],[7.75,1,.97,.96],[8.25,1,1,1],
-  [9,.98,.63,.68],[10,.94,.07,.15],[12,1,0,0],[14.5,.97,0,0],
-  [16,1,.65,0],[17,1,1,0],[17.5,.98,.94,0],[18,.86,.49,0],
-  [19,.59,.08,0],[20,.39,0,0],[21,.24,0,0],[22,.14,0,0],[23,.10,0,0],[24,.082,0,0]
+  [0,.029,0,0],[2,.015,0,0],[4,.014,0,0],[5,.019,0,0],[5.5,.036,0,0],[6,.05,0,0],
+  [6.5,.35,.15,.04],[7,.69,.55,.31],[7.75,1,1.32,.96],[8.25,1,1.38,1],
+  [9,.98,.87,.68],[10,.94,.07,.15],[12,1,0,0],[14.5,.97,0,0],
+  [16,1,.94,0],[17,1,1.4,0],[17.5,.98,1.32,0],[18,.86,.68,0],
+  [19,.59,.08,0],[20,.39,0,0],[21,.24,0,0],[22,.14,0,0],[23,.085,0,0],[24,.029,0,0]
 ]
 export function rates(hour){
   hour=(hour%24+24)%24
@@ -19,7 +19,7 @@ export function rates(hour){
 export function arrivalsAt(hour,practice){
   if(!practice)return rates(hour)
   const ramp=(start,full,end,off)=>Math.max(0,Math.min(1,(hour-start)/(full-start),(off-hour)/(off-end)))
-  const lead=.55*ramp(6,6.75,8.5,10)+.5*ramp(14,15.25,16,17)+.95*ramp(17,18.5,20,22.5)
+  const lead=.55*ramp(6,6.75,8.5,10)+.5*ramp(14,15.25,16,17)+1.48*ramp(17,18.5,21.5,24)
   return rates(hour+lead)
 }
 const campuses=new Map([
@@ -49,7 +49,9 @@ export function demandFor(r,[activity,peak,school]){
   const lengthFactor=campusLink(r.name)?1:.78+.28*Math.min(1,r.length/3250)
   // Minor roads have very few late-night destinations.
   const offPeak=day>=300?1:.32+.68*activity
-  return lengthFactor*(day*activity*offPeak+commute*peak+(campus(r.node)?dropoff*school:0))
+  const weekday=1+.06*activity
+  const peakWeight=day>=300?peak:Math.min(1,peak)
+  return weekday*lengthFactor*(day*activity*offPeak+commute*peakWeight+(campus(r.node)?dropoff*school:0))
 }
 export function initialCars(r,profile){
   // Little's law: expected occupancy = arrival rate × time on the approach.
@@ -66,7 +68,7 @@ export function sourceRate(r){
   if(r.entry)return 1/3600
   if(r.length<800)return 0
   if(campusLink(r.name))return .44/3600
-  return (.26+.22*Math.min(1,r.length/3250))/3600
+  return (.27+.23*Math.min(1,r.length/3250))/3600
 }
 export function turnChance(r){
   if(!r.links[1])return 0

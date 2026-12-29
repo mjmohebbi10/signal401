@@ -56,8 +56,8 @@ export function local(node,d,s,offset){
 }
 export const CLEAR=96,BEND=70
 function connector(node,d,arm,k){
-  // Straight and left movements share the inside lane. Only right turns
-  // use the curb lane, including at the receiving end of a turn.
+  // Through movements preserve their lane. Left turns start inside and
+  // right turns use the curb lane.
   const offset=k%2?33:11
   const from=local(node,d,-BEND,offset),to=sample(arm.route,BEND,offset)
   const length=Math.hypot(to.x-from.x,to.y-from.y)
@@ -88,7 +88,7 @@ for(const node of nodes){
     const straight=arms[(d+2)%4],left=arms[(d+1)%4],right=arms[(d+3)%4]
     arm.links=[connector(node,d,straight||left,0),right?connector(node,d,right,1):null,
       straight&&left?connector(node,d,left,2):null,
-      straight&&left?connector(node,d,straight,3):null]
+      straight?connector(node,d,straight,3):null]
   }
 }
 export function roadPosition(r,s,y=0){
@@ -106,7 +106,7 @@ export function makeNetwork(){
   const roads=[]
   for(const node of junctions)for(const arm of node.arms.filter(Boolean)){
     const road={...arm,node,entry:arm.other==null,length:arm.route.length,
-      lanes:[[],[]],pending:[],reservations:0}
+      lanes:[[],[]],pending:[],reservations:0,reserved:[0,0],changing:[]}
     node.roads[arm.d]=road
     roads.push(road)
   }
@@ -118,7 +118,7 @@ export function makeNetwork(){
       if(a.other!=null)return junctions[Math.floor(a.other/10)].roads[a.other%10]
       if(!exits.has(a)){
         const exit={exit:true,name:a.name,route:a.route,length:a.route.length,d:a.d,node:road.node,
-          lanes:[[],[]],out:[null,null,null,null],reservations:0}
+          lanes:[[],[]],out:[null,null,null,null],reservations:0,reserved:[0,0],changing:[]}
         exits.set(a,exit);roads.push(exit)
       }
       return exits.get(a)

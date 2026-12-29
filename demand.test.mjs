@@ -8,7 +8,10 @@ const [am,noon,pm,dusk,late,eleven,midnight,overnight,dawn]=hours.map(h=>new Cit
 assert(am.onRoad>noon.onRoad*2&&pm.onRoad>noon.onRoad*2)
 assert(dusk.onRoad<noon.onRoad&&late.onRoad<noon.onRoad*.2)
 assert(late.onRoad>eleven.onRoad&&eleven.onRoad>=midnight.onRoad)
-assert(midnight.onRoad>=overnight.onRoad&&overnight.onRoad>=dawn.onRoad)
+assert(midnight.onRoad>=overnight.onRoad&&overnight.onRoad<dawn.onRoad)
+for(let h=0;h<=5;h+=.25)assert(new City(h).onRoad<=6)
+assert(noon.onRoad>287&&noon.onRoad<330)
+assert(pm.onRoad>1000&&am.onRoad>1050)
 assert(cars(am,'Ring Rd')<.15*cars(am,'University Ave W'))
 assert(cars(am,'Hickory St W')<.15*cars(am,'Columbia St W'))
 assert(cars(late,'Ring Rd')<=2)
@@ -28,20 +31,22 @@ const plan=defaults()
 for(const start of [8,17]){
   const m=new City(start)
   const initial=m.onRoad
-  let night=0
-  for(let i=1;i<=(24-start)*60/DT;i++){
+  let night=0,midnightCount=0
+  for(let i=1;i<=(29-start)*60/DT;i++){
     m.step(plan)
     if(i%1200!==0)continue
     const hour=start+i*DT/60
     assert(cars(m,'Ring Rd')<35)
     if(hour>=22){
       if(hour===22)night=m.onRoad
+      if(hour===24)midnightCount=m.onRoad
+      if(hour>=25)assert(m.onRoad<=20)
       assert(m.onRoad<initial*.15)
       assert(cars(m,'Ring Rd')<5)
       assert(m.roads.reduce((n,r)=>n+(r.pending?.length||0),0)<5)
     }
   }
-  assert(m.onRoad<night)
-  console.log('Practice from',start,'cars at start, 22:00, midnight',initial,night,m.onRoad)
+  assert(midnightCount<night&&midnightCount<=40)
+  console.log('Practice from',start,'cars at start, 22:00, midnight',initial,night,midnightCount)
 }
 console.log('Fresh starts',hours.map(h=>[h,new City(h).onRoad]))
