@@ -10,6 +10,11 @@
 <body>
 <header>
   <div class="brand"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect x="0" y="0" width="40" height="40" rx="11" fill="#63edbd"/><path d="M4 26h9q7 0 7-7V5M36 14h-9q-7 0-7 7v14" stroke="#0b2930" stroke-width="5" fill="none"/><circle cx="10" cy="13" r="3.5" fill="#0b2930"/><circle cx="30" cy="27" r="3.5" fill="#0b2930"/></svg>Signal<span>401</span></div>
+  <div id="modes" role="group" aria-label="Game mode">
+    <button id="manual" aria-pressed="true">Manual</button>
+    <button id="auto" aria-pressed="false"><i data-icon="chip"></i>AI mode</button>
+    <button id="duel" aria-pressed="false"><i data-icon="versus"></i>vs AI</button>
+  </div>
   <div id="metrics">
     <div><i data-icon="car"></i><div>Trips finished<b id="count">0</b></div></div>
     <div><i data-icon="queue"></i><div>Stopped<b id="queue">0</b></div></div>
@@ -22,15 +27,24 @@
   </div>
 </header>
 <section id="dashboard" aria-label="Mission and live score">
+  <canvas id="horizon" aria-hidden="true"></canvas>
+  <button id="matchCard" hidden>
+    <span id="matchHeading"><strong id="matchTitle"></strong><span id="lead"></span></span>
+    <span id="tallies">
+      <span><b id="yourWait"></b><small id="yourLabel"></small></span>
+      <span><b id="otherWait"></b><small id="otherLabel"></small></span>
+    </span>
+    <span class="results">Details</span>
+  </button>
   <button id="scoreCard" aria-label="Score and baseline details" title="Compare your results with the default lights">
     <span id="scoreRing"><span><b id="score">50</b><small>SCORE</small></span></span>
     <span id="objective"><strong id="target">Beat the default lights</strong><span>Cut wait by 0.5% · Match trips · No crashes · Catch a reckless driver</span></span>
     <span class="readout"><b id="vsWait">0.0%</b>Wait vs default</span>
     <span class="readout"><b id="crashes">0</b>Crashes</span>
     <span class="readout"><b id="caught">0</b>Caught</span>
-    <span id="details">Score details ›</span>
+    <span id="details">Score details</span>
   </button>
-  <button id="tips" title="Find the three busiest junctions"><i data-icon="queue"></i><span>Traffic tips<small id="hot"></small></span><span>›</span></button>
+  <button id="tips" title="Find the three busiest junctions"><i data-icon="queue"></i><span>Traffic tips<small id="hot"></small></span></button>
 </section>
 <main>
   <canvas id="city" tabindex="0" aria-label="Waterloo, Ontario. Drag to pan, scroll to zoom, select a junction or car. Arrow keys move the map."></canvas>
@@ -39,12 +53,19 @@
     <div class="body">
       <div class="select"><i data-icon="pin"></i><select id="junction" aria-label="Select intersection"></select><i data-icon="down"></i></div>
       <div id="signal"><span id="lamps"><em></em><em></em><em></em></span><span id="phase"></span><b id="timer"></b></div>
-      <div class="rules">
-        <label><span id="ewStreet"></span> <output id="ewVal"></output><input id="ew" type="range" min="10" max="60" step="5"></label>
-        <label><span id="nsStreet"></span> <output id="nsVal"></output><input id="ns" type="range" min="10" max="60" step="5"></label>
+      <div class="rules" id="manualGreens">
+        <label><span id="ewStreet"></span><small id="ewQueue"></small> <output id="ewVal"></output><input id="ew" type="range" min="10" max="60" step="5"></label>
+        <label><span id="nsStreet"></span><small id="nsQueue"></small> <output id="nsVal"></output><input id="ns" type="range" min="10" max="60" step="5"></label>
 
       </div>
-      <div class="line"><label class="check"><input type="checkbox" id="all"> Sync all lights</label><button class="text" id="defaults">Reset rules</button></div>
+      <div class="line" id="manualActions"><label class="check"><input type="checkbox" id="all"> Sync all lights</label><button class="text" id="defaults">Reset rules</button></div>
+      <section id="intelligence" hidden aria-label="AI signal decisions">
+        <div class="select" id="watchPicker"><i data-icon="chip"></i><select id="watchLevel" aria-label="AI skill level"></select><i data-icon="down"></i></div>
+        <div class="aiHeading"><i data-icon="chip"></i><b id="aiLabel">AI signals</b><small id="aiRefresh"></small></div>
+        <div class="reading"><div><strong id="axis0"></strong><span id="waiting0"></span></div><div><span class="rail"><i id="bar0"></i></span><b id="green0"></b></div></div>
+        <div class="reading"><div><strong id="axis1"></strong><span id="waiting1"></span></div><div><span class="rail"><i id="bar1"></i></span><b id="green1"></b></div></div>
+        <p id="aiReason"></p>
+      </section>
       <div class="rules speed">
         <div class="line"><b>Speed limit</b><output id="limitVal"></output></div>
         <div class="streets" role="group" aria-label="Street to adjust">
@@ -54,6 +75,7 @@
         <div class="line"><label class="check"><input type="checkbox" id="speeds">Live speeds</label><button class="text" id="citywide" title="Copy this speed limit to every simulated street">Apply citywide</button></div>
       </div>
       <div id="actual"></div>
+      <div id="speedLock" hidden><i data-icon="lock"></i> Same speed limits for both plans</div>
       <div class="mission">
         <div class="line"><b id="mode">Practice</b><button id="drill" title="Simulate a collision in practice"><i data-icon="hazard"></i>Crash drill</button></div>
         <p id="goal">Cut waiting by 0.5% and finish at least as many trips as the default plan. Avoid crashes and catch a reckless driver.</p>

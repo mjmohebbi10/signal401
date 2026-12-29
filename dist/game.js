@@ -1,8 +1,14 @@
+import {SignalMatch,queueCounts,ROUND,levels,recordDuel} from './adaptive.js'
+import {setMode,matchStats,setupDuel,matchReport} from './competition.js'
+import {drawHorizon} from './sky.js'
 import {carStreet,turningLeft,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
 import {busiest,result,goal,experimentCSV} from './performance.js'
 import {View} from './view.js'
 const $=id=>document.getElementById(id)
 const shapes={
+  chip:'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3',
+  versus:'M3 3l4 1 12 13-2 2L4 7zM14 20l6-6m-2 4 4 4M14 8l3-4 4-1-1 4-4 4M9 14l-4 4 1 1 5-4M4 14l6 6m-4-2-4 4',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
   shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 7l1.4 2.8 3.1.5-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.5z',
   car:'M3 10l2.5-6h13L21 10M3 10h18v8H3zM5 18v2m14-2v2M6 14h2m8 0h2M1 9h2m18 0h2',
   queue:'M4 4v16m8-16v16m8-16v16',
@@ -31,6 +37,7 @@ const canvas=$('city'),view=new View(canvas,$('mini'))
 let city=new City(8),rules=defaults(),selected=0,running=true,rate=1,challenge=false,finished=false
 let elapsed=0,last=performance.now(),baseline=new City(8),daylight=true
 const original=defaults()
+let manual=rules,match=null,mode='manual',difficulty='pro'
 let finalRules=null
 const mobile=()=>window.innerWidth<=760
 const value=(id,txt)=>{if($(id).textContent!==String(txt))$(id).textContent=txt}
@@ -42,6 +49,8 @@ function dialog(title,html){
 }
 $('dismiss').onclick=$('ok').onclick=()=>$('modal').close()
 $('help').onclick=()=>dialog('How to play',`
+<p><b>AI mode.</b> Watch the AI run all 24 intersections. Change its level to see different strategies. God checks queues and approaching traffic every two seconds. Hacker adjusts to your results between duels. Click a junction to see who is waiting and how much green time each street gets. Open Details to compare it with fixed lights.</p>
+<p><b>vs AI.</b> Choose a time and an opponent for a five-minute duel. You control the greens. Your opponent sees its own copy of the city. The shortest total stopped time wins, with finished trips breaking a tie. Change modes or the clock to start a fresh run.</p>
 <p><b>Keep Waterloo moving.</b> Tap the score for a live comparison with default traffic. Open Traffic tips to jump to the longest queues around the University of Waterloo. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
 <p><b>Set a street limit.</b> Choose a street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to every simulated street. Live speeds keeps the km/h labels on. A car at 50 km/h covers about 139 metres in ten simulated seconds. Cars accelerate over time and brake for queues, signals and turns.</p>
@@ -75,6 +84,8 @@ function controls(){
   if(!street())axis=0
   value('ewStreet',(n.id===19?'Ring Rd spur':n.axes[0])+' green')
   value('nsStreet',(n.id===19?'Ring Rd loop':n.axes[1])+' green')
+  $('ew').setAttribute('aria-label',$('ewStreet').textContent+' duration')
+  $('ns').setAttribute('aria-label',$('nsStreet').textContent+' duration')
   view.street=street()
   view.limits=rules.limits
   for(const [d,id] of ['east','north','third'].entries()){
@@ -107,7 +118,11 @@ for(const id of ['limit','ew','ns'])$(id).oninput=()=>{
   else rules.greens[selected][id==='ew'?0:1]=+$(id).value
   sync();controls()
 }
-$('defaults').onclick=()=>{rules=defaults();controls()}
+$('defaults').onclick=()=>{
+  if(match)rules.greens=defaults().greens
+  else rules=defaults()
+  controls()
+}
 function select(id,focus=true){
   if(selected!==id)axis=0
   selected=id;controls()
@@ -141,31 +156,55 @@ function play(state){
   $('pause').innerHTML='<i>'+icon(running?'pause':'play')+'</i>'
   $('pause').setAttribute('aria-label',running?'Pause':'Resume')
 }
-function restart(run){
-  challenge=run;finished=false;finalRules=null
-  $('fold').childNodes[1].textContent='Traffic controls'
-  const seed=run?401:Math.floor(Math.random()*4294967296)
-  city=new City(+$('period').value,!run,seed)
-  baseline=new City(city.start,!run,seed)
+function restart(run,next=mode){
+  if(!match||match.duel)manual=rules
+  mode=next
+  challenge=mode==='duel'||mode==='manual'&&run
+  finished=false;finalRules=null
+  const hour=+$('period').value
+  match=mode==='manual'?null:new SignalMatch(mode,hour,manual,mode==='duel'?difficulty:$('watchLevel').value)
+  if(match){
+    city=match.city;baseline=match.other;rules=match.rules
+  }else{
+    rules=manual
+    const seed=challenge?401:Math.floor(Math.random()*4294967296)
+    city=new City(hour,!challenge,seed)
+    baseline=new City(hour,!challenge,seed)
+  }
+  setMode(mode,match)
+  if(match)matchStats(match,selected,'5:00',false)
+  $('fold').childNodes[1].textContent=mode==='auto'?'AI traffic control':'Traffic controls'
   tipAt=-1
   $('panel').scrollTop=0
   elapsed=0
   play(true)
-  $('drill').hidden=run
-  value('target',run?'5 min · Beat default':'Beat the default lights')
-  value('mode',run?'Challenge':'Practice')
-  value('goal',mission)
-  $('start').querySelector('span').textContent=run?'End challenge':'Start 5-min challenge'
+  $('drill').hidden=challenge||!!match
+  value('target',challenge?'5 min · Beat default':'Beat the default lights')
+  value('mode',mode==='auto'?'AI mode':challenge?'Challenge':'Practice')
+  value('goal',mode==='auto'?'The AI runs every junction. Compare its waiting time with fixed 30-second greens.':mode==='duel'?'Aim for less total waiting than the AI. Finished trips break ties.':mission)
+  value('defaults',match?'Reset greens':'Reset rules')
+  $('start').querySelector('span').textContent=mode==='auto'?'Challenge the AI':match?'Leave duel':challenge?'End challenge':'Start 5-min challenge'
   select(selected)
-  if(mobile())fold(true)
+  fold(mobile())
 }
+for(const [id,info] of Object.entries(levels))$('watchLevel').add(new Option('AI level · '+info.name,id))
+$('watchLevel').value='god'
+$('watchLevel').onchange=()=>restart(false,'auto')
+const askDuel=()=>setupDuel(dialog,d=>{difficulty=d;restart(true,'duel')},icon,mode==='auto'?$('watchLevel').value:difficulty)
+$('manual').onclick=()=>{if(mode!=='manual')restart(false,'manual')}
+$('auto').onclick=()=>{if(mode!=='auto')restart(false,'auto')}
+$('duel').onclick=askDuel
 $('period').onchange=()=>restart(false)
 $('mapToggle').onclick=()=>{
   const expanded=$('minimap').classList.toggle('shown')
   $('mapToggle').setAttribute('aria-expanded',String(expanded))
 }
 $('restart').onclick=()=>restart(challenge)
-$('start').onclick=()=>restart(!challenge||finished)
+$('start').onclick=()=>{
+  if(mode==='auto')askDuel()
+  else if(mode==='duel'&&!finished)restart(false,'manual')
+  else restart(!challenge||finished)
+}
 $('pause').onclick=()=>finished?restart(true):play(!running)
 document.querySelectorAll('.rate').forEach(btn=>btn.onclick=()=>{
   document.querySelector('.rate.active').classList.remove('active')
@@ -180,7 +219,18 @@ const average=m=>m.cleared?(m.journey/m.cleared).toFixed(1)+' s':'—'
 const signed=n=>n<0?'− '+Math.abs(n):'+ '+n
 const mission=$('goal').textContent
 const studies='https://www.waterloo.ca/media/pdjhzetv/waterloo-tmp-working-papers.pdf#page='
+const exportsHTML=`
+  <div class="exports"><button id="downloadCSV">Download CSV</button><button id="copyResults">Copy for spreadsheet</button></div>
+  <label id="rawResults" hidden>Select all the text below and copy it into your spreadsheet.<textarea id="resultsText" readonly rows="4"></textarea></label>`
 function report(end=false){
+  if(match){
+    const {title,html,contest}=matchReport(match,end)
+    dialog(title,html+exportsHTML)
+    $('replay').hidden=!end
+    for(const btn of $('info').querySelectorAll('[data-spot]'))btn.onclick=()=>jumpTo(+btn.dataset.spot)
+    wireExports(experimentCSV(city,baseline,finalRules||rules,match.reference,contest),contest.mode)
+    return
+  }
   const a=result(city,baseline)
   const rows=[
     ['Score',a.score+'/100',result(baseline,baseline).score+'/100'],
@@ -206,15 +256,16 @@ function report(end=false){
   <p class="formula">50 start ${signed(a.traffic)} wait ${signed(a.trips)} trips ${signed(a.catches)} catches ${signed(a.safety)} crashes</p>
   <p class="difference">${difference}</p>
   <table class="compare"><thead><tr><th>After ${seconds(city.t)}</th><th>You</th><th>Default</th></tr></thead><tbody>${rows.map(([name,you,base])=>'<tr><th>'+name+'</th><td>'+you+'</td><td>'+base+'</td></tr>').join('')}</tbody></table>
-  <div class="exports"><button id="downloadCSV">Download CSV</button><button id="copyResults">Copy for spreadsheet</button></div>
-  <label id="rawResults" hidden>Select all the text below and copy it into your spreadsheet.<textarea id="resultsText" readonly rows="4"></textarea></label>
+  ${exportsHTML}
   <p class="detailText">The same traffic runs alongside yours with 30-second greens, default limits and no police calls. Each second a car waits adds one second to the total, including cars waiting to enter.</p>
   <p class="detailText">¹ Counts lane changes to avoid queues or slower traffic. Moves to prepare for turns are excluded.</p>
   <p class="detailText">² Average time in the simulation for finished trips only. Trips already underway start timing when the round begins.</p>
   <details open><summary>How to earn points</summary><p class="detailText">Start at 50. Every 1% less waiting earns 4 points. Every 1% more trips earns 1 point. Worse results cost the same. We round each to the nearest point, up to 20 for waiting and 10 for trips. Catch a driver for 10 points each, up to two. Each crash costs 10 points. Practice drills give no direct points or penalties.</p></details>
   <details open><summary>Real Waterloo · King &amp; University</summary><p class="detailText">The City’s 2019 traffic model estimated <a href="${studies}81" target="_blank" rel="noopener">20.4 seconds in the morning</a> and <a href="${studies}106" target="_blank" rel="noopener">29.0 seconds in the evening</a> of peak signal delay per vehicle here. That includes slowing down and speeding up. Our score uses simulated stopped time across 24 junctions. The 50-point starting score is a game rule.</p></details>`)
   $('replay').hidden=!end
-  const csv=experimentCSV(city,baseline,finalRules||rules,original)
+  wireExports(experimentCSV(city,baseline,finalRules||rules,original),challenge?'challenge':'practice')
+}
+function wireExports(csv,name){
   $('copyResults').onclick=async()=>{
     // Quoted CSV fields in this fixed schema never contain tabs or line breaks.
     const data=csv.trim().split('\r\n').map(row=>row.slice(1,-1).split('","').join('\t')).join('\n')
@@ -231,33 +282,42 @@ function report(end=false){
   $('downloadCSV').onclick=()=>{
     const link=document.createElement('a')
     link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}))
-    link.download='signal401-'+(challenge?'challenge':'practice')+'-'+city.start+'h-'+Math.round(city.t)+'s.csv'
+    link.download='signal401-'+name+'-'+city.start+'h-'+Math.round(city.t)+'s.csv'
     document.body.append(link)
     link.click()
     link.remove()
     setTimeout(()=>URL.revokeObjectURL(link.href),10000)
   }
 }
-$('scoreCard').onclick=()=>report(finished)
+$('matchCard').onclick=$('scoreCard').onclick=()=>report(finished)
 $('replay').onclick=()=>{$('modal').close();restart(true)}
+function jumpTo(id){
+  $('modal').close()
+  fold(false)
+  view.zoom=Math.max(view.zoom,.56)
+  select(id)
+  $('panel').scrollTop=0
+}
 $('tips').onclick=()=>{
   const list=busiest(city,rules)
-  dialog('Traffic tips',`<p>${list[0].total<4?'Roads look clear. Here are the longest queues right now.':'These junctions have the most cars waiting. Pick one to adjust its lights.'}</p>
+  if(mode==='auto'){
+    dialog('AI traffic decisions',`<p>${levels[match.ai.level].name} is running the signals. These are the busiest queues right now.</p>`+list.map(x=>{
+      const n=city.nodes[x.id],q=queueCounts(n),times=rules.greens[x.id]
+      return `<button class="hotspot" data-id="${x.id}"><strong>#${x.id+1} · ${x.name}</strong>${times.map((t,i)=>'<span>'+n.axes[i]+' · '+q[i]+' waiting · '+t+' s green</span>').join('')}</button>`
+    }).join('')+'<p class="detailText">'+levels[match.ai.level].description+' Every junction keeps its pedestrian phase.</p>')
+  }else dialog('Traffic tips',`<p>${list[0].total<4?'Roads look clear. Here are the longest queues right now.':'These junctions have the most cars waiting. Pick one to adjust its lights.'}</p>
     ${list.map(x=>`<button class="hotspot" data-id="${x.target}"><strong>#${x.id+1} · ${x.name}</strong>
     <span>${x.total} waiting · ${x.heavy} on ${x.street}${x.school?' · '+x.school+' arrivals':''}</span>
-    <small>${x.tip}</small><b>View junction #${x.target+1} ›</b></button>`).join('')}
+    <small>${x.tip}</small><b>View junction #${x.target+1}</b></button>`).join('')}
     <p class="detailText">${$('all').checked?'Sync all lights is on. Turn it off to adjust just one junction.':'Try one change at a time. Check the score to see whether the whole city benefits.'}</p>`)
-  for(const btn of $('info').querySelectorAll('[data-id]'))btn.onclick=()=>{
-    $('modal').close()
-    const id=Number(btn.dataset.id)
-    fold(false)
-    view.zoom=Math.max(view.zoom,.56)
-    select(id)
-    $('panel').scrollTop=0
-  }
+  for(const btn of $('info').querySelectorAll('[data-id]'))btn.onclick=()=>jumpTo(+btn.dataset.id)
 }
 let tipAt=-1
 function dashboard(){
+  if(!match)manualScore()
+  updateTips()
+}
+function manualScore(){
   const a=result(city,baseline)
   value('score',a.score)
   $('scoreCard').setAttribute('aria-label','Score and baseline details, '+a.score+' out of 100')
@@ -268,6 +328,8 @@ function dashboard(){
   value('caught',city.patrol.caught)
   value('crashes',city.crashes)
   $('crashes').classList.toggle('worse',city.crashes>0)
+}
+function updateTips(){
   if(city.t>=tipAt){
     const list=busiest(city,rules)
     const top=list[0]
@@ -279,8 +341,14 @@ function dashboard(){
 function finish(){
   play(false);finished=true;finalRules=structuredClone(rules)
   $('fold').childNodes[1].textContent='Traffic controls'
+  if(match)recordDuel(match)
   report(true)
   value('mode','Round complete')
+  if(match){
+    value('goal','Open Details for your final results.')
+    $('start').querySelector('span').textContent='Play again'
+    return
+  }
   const a=result(city,baseline)
   value('target',a.won?'Challenge won!':'Round complete')
   value('goal','Score '+a.score+'/100 · '+waitChange(a.pct)+' waiting vs default. Tap the score to review.')
@@ -467,11 +535,12 @@ function stats(){
   dashboard()
   const n=city.nodes[selected],hour=city.hour
   value('clock',(Math.floor(hour)%12||12)+':'+pad(Math.floor(hour*60)%60)+(hour>=12?' PM':' AM'))
+  drawHorizon($('horizon'),hour,view.sky)
   const sky=view.sky.icon
   if(daylight!==sky){
     daylight=sky
     $('weather').innerHTML=icon(sky)
-    $('weather').style.color={moon:'#b9ccff',sun:'#ffd077',sunrise:'#ffb099',sunset:'#ff935b'}[sky]
+    $('weather').style.color={moon:'#b9ccff',sun:'#ffd077',sunrise:'#ffaf65',sunset:'#ff8bd5'}[sky]
   }
   value('count',fmt(city.cleared));value('queue',fmt(city.stopped))
   value('crossed',fmt(city.crossed));value('delay',fmt(city.wait)+' s')
@@ -484,10 +553,11 @@ function stats(){
       l.classList.toggle('on',j===state);l.style.color=['#ff685e','#ffcb60','#5bffc4'][j]
     })
   }
+  const t=Math.max(0,Math.ceil(ROUND-city.t-1e-6))
+  const timer=Math.floor(t/60)+':'+pad(t%60)
+  if(match)matchStats(match,selected,timer,finished)
   if(challenge&&!finished){
-    const t=Math.max(0,Math.ceil(300-city.t-1e-6))
-    const timer=Math.floor(t/60)+':'+pad(t%60)
-    value('mode','Challenge · '+timer)
+    value('mode',(match?'Duel':'Challenge')+' · '+timer)
     value('target',timer+' · Cut wait 0.5%')
     $('fold').childNodes[1].textContent='Controls · '+timer
   }
@@ -517,9 +587,9 @@ function frame(now){
   last=now
   while(elapsed>=DT){
     elapsed-=DT
-    city.step(rules)
-    baseline.step(original)
-    if(challenge&&city.t>=300-.00001){finish();elapsed=0;break}
+    if(match)match.step()
+    else{city.step(rules);baseline.step(original)}
+    if(challenge&&city.t>=ROUND-.00001){finish();elapsed=0;break}
   }
   view.draw(city,selected,elapsed/DT);stats()
   requestAnimationFrame(frame)

@@ -391,3 +391,178 @@ aside{width:308px;max-height:calc(100% - 2 * var(--gutter) - 40px)}
 #resultsText{width:100%;margin-top:6px;user-select:text}
 .exports button{flex:1;height:39px;font-size:13px;background:#61edbd12;color:var(--mint);border:1px solid #61edbd4d;margin-top:12px}
 .exports button:hover{background:#61edbd26}
+
+/* Mode switch and the clock-driven skyline */
+:root{--lilac:#c9b1ff}
+header{gap:12px;padding-inline:clamp(12px,2vw,28px);background:#0b1726}
+#modes{display:flex;align-items:stretch;gap:3px;padding:4px;border-radius:13px;background:#060f1b;border:1px solid #ffffff1c;white-space:nowrap}
+#modes button{padding:8px 13px;color:#bbcbdf;gap:6px}
+#modes svg,.aiHeading svg,#speedLock svg{width:17px;height:17px}
+#modes [aria-pressed=true]{background:#173d39;color:var(--mint);box-shadow:0 1px 4px #0002}
+#modes #duel{color:#f5bdff}
+#modes :is(#auto,#duel)[aria-pressed=true]{background:#49376c;color:#fff}
+#modes i,.aiHeading i{color:var(--lilac)}
+#dashboard{position:relative;min-height:84px}
+#horizon{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#scoreCard,#matchCard{background:none;text-shadow:0 1px 4px #061223;border-radius:12px}
+#scoreCard:hover,#matchCard:hover{background:#ffffff0a}
+#objective>span{display:block;max-width:305px;line-height:1.35}
+#tips{border-radius:12px}
+#tips span:last-child{font-size:14px}
+#matchCard{flex:1;justify-content:flex-start;gap:clamp(18px,3vw,50px);padding:5px 0;text-align:left;min-width:0}
+#matchHeading{flex:1;font-size:15px;font-weight:500}
+#matchHeading strong{font-size:19px;letter-spacing:-.3px;display:block}
+#lead{display:block;color:#f8e4f8;font-variant-numeric:tabular-nums}
+#tallies{display:flex;gap:clamp(14px,2vw,44px);text-align:right}
+#tallies b{display:block;font-size:20px;line-height:1.25;color:var(--mint)}
+#tallies>span+span b{color:var(--lilac)}
+#tallies small{color:#e0e6f4;font-weight:500;font-size:13px}
+.results{color:var(--mint)}
+#intelligence{margin-top:12px}
+#watchPicker{margin-bottom:14px}
+#watchPicker i:first-child,#aiLabel,#green0,#green1{color:var(--lilac)}
+.aiHeading,#speedLock,.reading>div,.duelIntro{display:flex;align-items:center;gap:7px}
+.aiHeading{font-size:14px}
+.aiHeading small{margin-left:auto;color:#b7c7d9;font-size:12px}
+.reading{margin-top:10px}
+.reading>div{justify-content:space-between;font-size:14px}
+.reading strong{font-weight:550}
+.reading span{color:#c6d5e8;font-size:13px}
+.reading b{font-size:13px;width:36px;text-align:right}
+.rail{overflow:hidden;height:6px;flex:1;border-radius:5px;background:#35445a}
+.rail i{background:linear-gradient(90deg,#8467df,#d8b9ff);height:100%;border-radius:5px;transition:width .35s}
+.rail i.lit{background:linear-gradient(90deg,#22a881,#70ffcc)}
+#aiReason{color:#d4c6f7;font-size:13px;line-height:1.3;margin:8px 0 10px}
+#speedLock{color:#bdccdb;font-size:13px;margin:9px 0 12px}
+#speedLock i{color:var(--soft)}
+#manualGreens small{margin-left:7px;font-size:12px;font-weight:500;color:#b0c7dd}
+body:not([data-mode=duel]) #manualGreens small{display:none}
+body[data-mode=duel] #intelligence{padding-top:11px;border-top:1px solid var(--edge)}
+body[data-mode=duel] #start{background:#ffffff0b;color:#d6e6f4;border:1px solid var(--edge)}
+body[data-mode=auto] #start,#goDuel{background:linear-gradient(100deg,#bfa6ff,#edbfff);color:#231834}
+body[data-mode=auto] #fold i:first-child{color:var(--lilac)}
+body[data-mode=auto] .mission p{display:block}
+#modal:has(#duelSetup){width:min(520px,94vw)}
+#modal:has(#duelSetup) #ok{display:none}
+#modal:has(#duelSetup) #info{margin-bottom:0}
+.duelIntro{gap:14px;background:linear-gradient(100deg,#382c56,#202e49);border:1px solid #d6baff30;border-radius:12px;padding:13px 16px}
+.duelIntro>i{color:#e2bfff}
+.duelIntro svg{height:30px;width:30px}
+.duelIntro span{display:block;font-size:14px;color:#d9cfee;margin-top:3px}
+.duelTime{display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:10px}
+.duelTime .select{flex:1;max-width:270px}
+.duelTime label,#duelSetup legend{font-size:14px;font-weight:600;margin:0;padding:0}
+#duelSetup .select{border-radius:10px;border:1px solid #ffffff30;background:#132437}
+#duelSetup fieldset{border:none;padding:0;margin:14px 0 0}
+#duelSetup fieldset label{padding:8px 12px;display:flex;align-items:center;border:1px solid var(--edge);border-radius:11px;cursor:pointer;margin:6px 0;gap:12px;background:#192b3f}
+#duelSetup fieldset label:hover{border-color:#c7b7e282}
+#duelSetup fieldset label:has(input:checked){background:#372d53;border-color:#be9cff}
+#duelSetup input{order:2;margin:0 0 0 auto;accent-color:#cfaffa;width:17px;height:17px;flex:none}
+#duelSetup fieldset b{display:block;color:white;font-size:15px}
+#duelSetup fieldset small{display:block;color:#bed0e1;font-size:13px}
+.rank{display:flex;gap:2px;align-items:end}
+.rank i{width:4px;height:7px;border-radius:1px;background:#ffffff25}
+.rank i:nth-child(2){height:10px}.rank i:nth-child(3){height:13px}.rank i:nth-child(4){height:16px}.rank i:nth-child(5){height:19px}
+.rank i.filled{background:var(--lilac)}
+#goDuel{position:sticky;bottom:0;box-shadow:0 10px 0 #11202f;height:44px;font-size:15px;font-weight:700;width:100%}
+#goDuel:hover{filter:brightness(1.1)}
+.jump{width:100%;padding:10px 13px;margin-top:9px;background:#213146;border:1px solid #ffffff20;display:block;text-align:left}
+.jump:hover{border-color:var(--mint)}
+.jump span{display:block;color:#cfbbff;font-size:13px;margin-bottom:2px}
+@media(max-height:790px){#dashboard{min-height:74px}}
+@media(max-width:1440px){
+ #metrics{gap:clamp(12px,1.85vw,25px)}
+ #metrics>div{gap:7px}
+ #modes button{padding:8px 10px}
+}
+@media(max-width:1280px){
+ #help span,#metrics i{display:none}
+ #help{width:38px;padding:0}
+ #metrics{gap:17px}
+ #objective>span{max-width:265px}
+}
+@media(max-width:1100px){
+ #modes button{padding:7px 9px}
+ .brand{font-size:20px}
+ .brand svg{width:30px;margin-right:6px}
+ #metrics{gap:14px}
+ #metrics>div{font-size:12px}
+ #metrics b{font-size:17px}
+ #details,.results,#tips i{display:none}
+ #tips{padding:8px 10px}
+ #objective>span{max-width:230px}
+ #tips span:last-child{font-size:13px}
+}
+@media(max-width:980px){
+ header{display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;height:auto;padding-block:8px}
+ #modes{justify-self:center;grid-column:2;grid-row:1}
+ .actions{grid-column:3;grid-row:1}
+ #metrics{grid-column:1/-1;grid-row:2;justify-content:space-evenly}
+ #metrics>div>div{display:flex;align-items:center;gap:8px}
+ #metrics>div{font-size:13px}
+ #dashboard{min-height:72px}
+ #objective>span{display:none}
+ #matchHeading{font-size:13px}
+ #matchHeading strong{font-size:16px}
+ #tallies b{font-size:17px}
+ #tallies small{font-size:12px}
+}
+@media(max-width:760px){
+ #metrics>div>div{display:block}
+ #metrics>div{font-size:12px}
+ #metrics{justify-content:space-between}
+ #dashboard{min-height:68px}
+ #scoreCard{gap:2px 8px}
+ #matchCard{display:block;line-height:1.25}
+ #matchHeading strong{font-size:14px}
+ #lead{font-size:12px}
+ #tallies{margin-top:3px;gap:12px;text-align:left}
+ #tallies b{font-size:14px}
+ #tallies span{display:flex;flex-direction:column-reverse}
+ #tallies small{font-size:11px}
+ #tips span:last-child{display:block}
+ #tips{padding:6px 8px}
+ #horizon{opacity:.68}
+ #watchPicker{margin-bottom:10px}
+}
+@media(max-width:630px){
+ header{grid-template-columns:1fr auto;padding:6px 12px}
+ .actions{grid-column:2;grid-row:1}
+ #modes{grid-column:1/-1;grid-row:2;justify-self:stretch;padding:2px}
+ #modes button{flex:1;font-size:13px;white-space:nowrap;padding:6px}
+ #metrics{grid-row:3}
+ #metrics b{font-size:15px}
+ #horizon{opacity:.46}
+ #scoreCard,#matchCard{text-shadow:0 1px 3px #0b1726}
+ #matchHeading strong{font-size:13px}
+ #tips span:last-child{font-size:12px}
+ #tips small{font-size:10px}
+ #duelSetup fieldset label{gap:8px;padding:7px}
+ #duelSetup fieldset small{font-size:12px}
+ .duelIntro{padding:9px 12px}
+}
+@media(max-height:540px){
+ #dashboard{min-height:52px}
+ #metrics>div{font-size:11px}
+ #modes button{padding-block:4px}
+}
+
+@media(max-height:790px){
+ #modal:has(#duelSetup){padding:15px 19px;max-height:95dvh}
+ #modal:has(#duelSetup) #info{margin-top:7px}
+ #duelSetup fieldset{margin-top:9px}
+ #duelSetup fieldset label{padding:6px 10px;margin:5px 0}
+ #duelSetup .detailText{margin:7px 0 11px}
+ .duelIntro{padding:9px 13px}
+ #speedLock{margin:6px 0 8px}
+ #intelligence{margin-top:7px}
+ .reading{margin-top:6px}
+ #aiReason{margin:6px 0}
+ body[data-mode=auto] #mode{display:none}
+ body[data-mode=duel] .mission>.line{display:none}
+}
+@media(max-width:520px){
+ .duelTime{display:block}
+ .duelTime .select{max-width:none;margin-top:5px}
+ #watchPicker select{font-size:14px}
+}
