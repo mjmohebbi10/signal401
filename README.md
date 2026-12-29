@@ -10,6 +10,12 @@ Choose a street under Speed limit, or click its label on the map. Changing the s
 
 Changing the limit briefly displays speed tags. Enable Live speeds to keep them on. Fastest shows the fastest vehicle anywhere on the selected street, including cars outside the camera view. Select a single car to track its current speed and the limit together. Drivers accelerate and brake gradually, so they may briefly exceed a newly lowered limit. A higher limit will have little effect in a queue.
 
+## Reporting reckless drivers
+
+In Practice, press **Police** and choose **Start two-driver drill** to try a pair of simultaneous incidents at 1× speed. Follow an amber marker and read the approaching junction number. Open Police, choose the matching intersection and send a patrol car. The simulation pauses while you make the selection. Report the second driver separately. A wrong location sends a patrol to that approach and locks new reports for nine simulation seconds. This is an in-game action with no external calls.
+
+[dist/patrol.js](dist/patrol.js) schedules the first event after 45–90 simulated seconds. Later events are spaced 3–5½ simulated minutes apart. Each event has a 32% chance of involving two drivers on different approaches. They aim for 127–140% of the game speed limit, pass using the outside lane and cut back into a gap. Unreported drivers return to ordinary traffic near the junction. The dispatch record tracks active drivers, stops, missed drivers and false calls until restart. The five-minute benchmark excludes these incidents.
+
 ## Running locally
 
 Serve the dist directory with a static server. For example, run this from the project directory and open http://127.0.0.1:8087/ in your browser.
@@ -22,6 +28,7 @@ Run the model checks with a recent Node.js release that supports ES module synta
 
 ```sh
 node test.mjs
+node patrol.test.mjs
 ```
 
 ## First experiment
