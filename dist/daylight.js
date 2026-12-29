@@ -1,10 +1,10 @@
 // A stylised day, anchored to the clock presets. All fades are continuous.
 const fade=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t))
 export function daylightAt(h){
-  const dawn=fade((h-5.05)/.98)*fade((8.15-h)/1.92)
-  const evening=fade((h-14.6)/2.85)*fade((20.32-h)/1.9)
-  const dark=1-fade((h-5.03)/2.44)*fade((20.35-h)/3.16)
-  const rose=fade((h-16.65)/2.2)
+  const dawn=fade((h-5.02)/.92)*fade((8.25-h)/1.55)
+  const evening=fade((h-15.55)/1.4)*fade((20.25-h)/1.24)
+  const dark=1-fade((h-5.05)/1.98)*fade((20.34-h)/2.7)
+  const rose=fade((h-15.65)/1.79)
   const glow=Math.max(dawn,evening)
   const east=h<12
   const icon=glow>.25?(east?'sunrise':'sunset'):dark>.58?'moon':'sun'
@@ -68,29 +68,29 @@ export function illuminate(c,map,origin,w,h,z,light){
     wash(blue,dark*.81)
   }
   if(glow>.001){
-    // The light comes from opposite sides at sunrise and sunset. Amber
-    // shifts through apricot and coral into violet as evening progresses.
+    // The light comes from opposite sides at sunrise and sunset. The western
+    // horizon stays pink and violet through the evening rush.
     const sunX=east?w:w*.14
     const sky=c.createLinearGradient(sunX,0,east?0:w,h*.86)
-    const colours=east?['#ffe299','#ffab85','#ed7796','#7657ab']:
-      ['#ffda77','#ff9c48','#ed684b','#754178']
+    const colours=east?['#ffd052','#ff932b','#ed5824','#933d62']:
+      ['#ff9b7c','#ff4b9c','#ae48e2','#402791']
     for(const [i,t] of [0,.31,.64,1].entries())sky.addColorStop(t,colours[i])
-    wash(sky,glow*(east?.39:.33),'soft-light')
-    wash(sky,glow*(east?.29:.235))
+    wash(sky,glow*(east?.57:.5),'soft-light')
+    wash(sky,glow*(east?.33:.29))
     if(rose>.01){
       const twilight=c.createLinearGradient(0,0,w*.8,h)
-      twilight.addColorStop(0,'#ff9554')
-      twilight.addColorStop(.48,'#e43768')
-      twilight.addColorStop(1,'#432684')
-      wash(twilight,glow*rose*.32,'overlay')
-      wash(twilight,glow*rose*.18)
+      twilight.addColorStop(0,'#ff7697')
+      twilight.addColorStop(.48,'#ed278f')
+      twilight.addColorStop(1,'#521dbb')
+      wash(twilight,glow*rose*.39,'overlay')
+      wash(twilight,glow*rose*.215)
     }
     c.globalAlpha=glow*(east?.32:.35)
     c.globalCompositeOperation='multiply'
     c.drawImage(shadowMask(map,origin,w,h,z,light),0,0,w,h)
     const rays=c.createRadialGradient(sunX,-h*.12,0,sunX,-h*.12,Math.hypot(w,h)*.86)
-    rays.addColorStop(0,east?'#ffefb9':'#ffda82')
-    rays.addColorStop(.41,east?'#ffac8d79':'#ff984b73')
+    rays.addColorStop(0,east?'#ffdf78':'#ffada5')
+    rays.addColorStop(.41,east?'#ff922f91':'#ff60c279')
     rays.addColorStop(1,'#ff885000')
     wash(rays,glow*(.52+.13*dawn),'screen')
   }

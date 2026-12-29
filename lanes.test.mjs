@@ -80,6 +80,11 @@ assert.equal(daylightAt(12).glow,0)
 assert(daylightAt(17).glow>.7)
 assert.equal(daylightAt(6).icon,'sunrise')
 assert.equal(daylightAt(18.5).icon,'sunset')
+for(let i=0;i<=120;i++){
+  const sky=daylightAt(17+i/60)
+  assert.equal(sky.icon,'sunset')
+  assert(sky.glow>.99&&sky.rose>.8)
+}
 assert.equal(daylightAt(0).dark,1)
 for(let i=0;i<2400;i++){
   for(const prop of ['dark','glow','rose'])
