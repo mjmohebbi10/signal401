@@ -1,130 +1,269 @@
-const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),c=canvas.getContext('2d')
-const defaults=[50,30,30],settings=[...defaults]
-;['Speed limit','East–west green','North–south green'].forEach((name,i)=>{
- const min=i?10:30,max=i?60:80,unit=i?' s':' km/h'
- $('sliders').insertAdjacentHTML('beforeend','<label style="display:block;margin-top:20px"><span class="line">'+name+'<output></output></span><input type="range" step="5" min="'+min+'" max="'+max+'"><small class="line"><span>'+min+unit+'</span><span>'+max+unit+'</span></small></label>')
- const el=document.querySelectorAll('input')[i]
- el.oninput=()=>{settings[i]=+el.value;el.previousSibling.lastChild.textContent=el.value+unit}
+import {City,DT,W,H,defaults,phaseLength,position,signal} from './simulation.js'
+import {View} from './view.js'
+const $=id=>document.getElementById(id)
+const shapes={
+  car:'M3 10l2.5-6h13L21 10M3 10h18v8H3zM5 18v2m14-2v2M6 14h2m8 0h2M1 9h2m18 0h2',
+  queue:'M4 4v16m8-16v16m8-16v16',
+  walk:'M12 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0M6 14l1-5 5-2 4 5 4 1m-8-6-2 7 5 3 1 5m-6-8-2 5-4 3',
+  watch:'M3 13.5a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 9v5l3 1M9 1h6m4 6 2-2',
+  help:'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3h.01',
+  tune:'M3 6h3m4 0h11M3 12h11m4 0h3M3 18h5m4 0h9M6 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  up:'M6 15l6-6 6 6',down:'M6 9l6 6 6-6',
+  pin:'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13M9 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  hazard:'M2 20 12 3l10 17zM12 9v5m0 3h.01',
+  alert:'M5 17v-6a7 7 0 0 1 14 0v6M3 17h18v4H3zM2 4l2 2m16 0 2-2M12 1v1',
+  flag:'M5 22V3q4-3 8 0t7 0v11q-3 3-7 0t-8 0',
+  map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16',
+  full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  target:'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M12 1v4m0 14v4M1 12h4m14 0h4M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  plus:'M4 12h16M12 4v16',minus:'M4 12h16',close:'M6 6l12 12M6 18 18 6',
+  sun:'M7 12a5 5 0 1 0 10 0 5 5 0 1 0-10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
+  moon:'M19 16A10 10 0 0 1 8 3a10 10 0 1 0 13 12z',
+  reset:'M3 11a9 9 0 1 1 2 7M3 4v7h7',pause:'M8 5v14M16 5v14',play:'M6 4l13 8-13 8z'
+}
+const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+shapes[name]+'"/></svg>'
+for(const i of document.querySelectorAll('[data-icon]'))i.innerHTML=icon(i.dataset.icon)
+const canvas=$('city'),view=new View(canvas,$('mini'))
+let city=new City(8),rules=defaults(),selected=1,running=true,rate=1,challenge=false,finished=false
+let elapsed=0,last=performance.now(),baseline=0,daylight=true
+const mobile=()=>window.innerWidth<=760
+const value=(id,txt)=>{if($(id).textContent!==String(txt))$(id).textContent=txt}
+const fmt=n=>Math.round(n).toLocaleString('en-CA')
+function dialog(title,html){
+  value('heading',title);$('info').innerHTML=html;$('modal').showModal()
+}
+$('dismiss').onclick=$('ok').onclick=()=>$('modal').close()
+$('help').onclick=()=>dialog('How to play',`
+<p><b>Keep Cedar Heights moving.</b> The six intersections share traffic. A longer green can empty one queue and fill the next. Each car stopped for a second adds one car-second, including queues outside town.</p>
+<p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
+<p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars use the outside lane for right turns.</p>
+<p><b>Practice.</b> Change the clock to jump to a time of day. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
+<p><b>Challenge.</b> Beat the default 50 km/h, 30-second green plan on the same five minutes of traffic. Incidents are disabled and the clock runs at simulation time. Time selection returns to practice.</p>
+<p>Cedar Heights is fictional. Its demand, speeds and emergency response are simplified for play.</p>`)
+for(const n of city.nodes)$('junction').add(new Option((n.id+1)+' · '+n.name,n.id))
+function controls(){
+  $('junction').value=selected
+  for(const [id,val] of [['limit',rules.speed],['ew',rules.greens[selected][0]],['ns',rules.greens[selected][1]]]){
+    const input=$(id)
+    input.value=val
+    input.style.setProperty('--pct',(val-input.min)*100/(input.max-input.min)+'%')
+    value(id+'Val',val+(id==='limit'?' km/h':' s'))
+  }
+}
+function sync(){
+  if($('all').checked)rules.greens=rules.greens.map(()=>[...rules.greens[selected]])
+}
+$('all').onchange=sync
+for(const id of ['limit','ew','ns'])$(id).oninput=()=>{
+  if(id==='limit')rules.speed=+$(id).value
+  else rules.greens[selected][id==='ew'?0:1]=+$(id).value
+  sync();controls()
+}
+$('defaults').onclick=()=>{rules=defaults();controls()}
+function select(id,focus=true){
+  selected=id;controls()
+  view.follow=null
+  const n=city.nodes[id]
+  if(focus)view.move(n.x,n.y)
+}
+$('junction').onchange=()=>select(+$('junction').value)
+function layout(){
+  view.resize()
+  document.documentElement.style.setProperty('--middle',mobile()?'50%':'calc(50% + '+Math.min(view.offset,Math.max(0,window.innerWidth/2-280))+'px)')
+}
+function fold(hide){
+  $('panel').classList.toggle('collapsed',hide)
+  $('fold').setAttribute('aria-expanded',String(!hide))
+  layout()
+}
+$('fold').onclick=()=>fold(!$('panel').classList.contains('collapsed'))
+window.addEventListener('resize',layout)
+function play(state){
+  running=state
+  $('pause').innerHTML='<i>'+icon(running?'pause':'play')+'</i>'
+  $('pause').setAttribute('aria-label',running?'Pause':'Resume')
+}
+function restart(run){
+  challenge=run;finished=false
+  $('fold').childNodes[1].textContent='Traffic controls'
+  city=new City(+$('period').value,!run,Math.floor(Math.random()*4294967296))
+  elapsed=0
+  play(true)
+  $('drill').hidden=run
+  if(run){
+    const base=new City(city.start,false),set=defaults()
+    for(let k=0;k<300/DT;k++)base.step(set)
+    baseline=base.wait
+    value('goal','Beat '+fmt(baseline)+' car-seconds of stopped time across town.')
+  }else{
+    value('mode','Practice')
+    value('goal','Keep cars moving and give pedestrians time to cross.')
+  }
+  $('start').querySelector('span').textContent=run?'End challenge':'Start 5-min challenge'
+  select(selected)
+  if(mobile())fold(true)
+}
+$('period').onchange=()=>{
+  if(challenge)restart(false)
+  else city.start=+$('period').value-city.t/60%24
+}
+$('mapToggle').onclick=()=>{
+  const expanded=$('minimap').classList.toggle('shown')
+  $('mapToggle').setAttribute('aria-expanded',String(expanded))
+}
+$('restart').onclick=()=>restart(challenge)
+$('start').onclick=()=>restart(!challenge||finished)
+$('pause').onclick=()=>finished?restart(true):play(!running)
+document.querySelectorAll('.rate').forEach(btn=>btn.onclick=()=>{
+  document.querySelector('.rate.active').classList.remove('active')
+  btn.classList.add('active');rate=parseInt(btn.textContent)
 })
-$('defaults').onclick=()=>document.querySelectorAll('input').forEach((el,i)=>{el.value=defaults[i];el.oninput()})
-$('defaults').click()
-// One step represents 0.1 seconds. Road scale is 4 pixels per metre.
-function model(){
- let seed=401
- const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- const lanes=Array.from({length:4},(_,i)=>Array.from({length:5},(_,j)=>({x:-105-j*69-i*12,v:0,color:(j+i*3)%8})))
- const rates=[[.47,.38,.19,.16],[.22,.22,.22,.22],[.18,.21,.4,.43],[.09,.07,.06,.08]][$('period').selectedIndex]
- const m={lanes,t:0,wait:0,count:0,q:0,phase:0,age:0}
- m.step=rules=>{
-  m.t++;m.age++;m.q=0
-  // A clearance interval lets the slowest legal crossing clear the box.
-  if(m.age>=10*(m.phase%2?7:rules[1+m.phase/2])){m.phase=(m.phase+1)%4;m.age=0}
-  lanes.forEach((lane,i)=>{
-   const r=random(),color=Math.floor(random()*8)
-   if(r<rates[i]/10)lane.push({x:Math.min(i<2?-470:-290,(lane.at(-1)?.x??0)-32),v:0,color})
-   let front=Infinity
-   for(const car of lane){
-    const stop=m.phase===2*(i>>1)||car.x> -93?Infinity:-93
-    const gap=Math.min(front-31,stop)-car.x
-    car.v=Math.max(0,Math.min(car.v+1.1,rules[0]/.9,gap*10,(front-31-car.x)/1.05,Math.sqrt(Math.max(0,32*gap))))
-    let old=car.x;car.x+=car.v/10;front=car.x
-    if(old<90&&car.x>=90)m.count++
-    if(car.v<1){m.q++;m.wait++}
-   }
-   while(lane[0]?.x>500)lane.shift()
-  })
- }
- return m
+function finish(){
+  play(false);finished=true
+  $('fold').childNodes[1].textContent='Traffic controls'
+  const diff=baseline-city.wait
+  const title=Math.abs(diff)<.1?'Tied with the baseline':diff>0?'Baseline beaten!':'Try another signal plan'
+  dialog(title,'<p>You recorded <b>'+fmt(city.wait)+' car-seconds</b> of stopped time against '+fmt(baseline)+' for the default plan.</p><p>'+fmt(city.cleared)+' trips finished and '+fmt(city.crossed)+' pedestrians crossed. Your stopped time was '+(Math.abs(diff)*100/baseline).toFixed(1)+'% '+(diff>=0?'below':'above')+' the baseline.</p>')
+  value('mode','Round complete')
+  value('goal','Your time was '+fmt(city.wait)+' s. The baseline was '+fmt(baseline)+' s.')
+  $('start').querySelector('span').textContent='Play again'
 }
-const rect=(x,y,w,h,f,r=0)=>{c.fillStyle=f;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
-function circle(x,y,r,f){c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,7);c.fill()}
-function tree(x,y,r){
- circle(x+6,y+8,r,'#38583750');circle(x,y,r,'#38734f');circle(x-2,y-4,r*.9,'#509b59');circle(x-6,y-8,r*.58,'#79b960')
+function focusIncident(){
+  if(!city.incident)return
+  const {r,a}=city.incident,p=position(a)
+  select(r.node.id,false)
+  if(mobile())fold(true)
+  view.move(p.x,p.y,Math.max(1.45,view.zoom))
 }
-function roof(x,y,w,h,col){
- rect(x+10,y+15,w,h,'#32483b55',4);rect(x,y,w,h+9,'#746961',3);rect(x,y,w,h,'#fff5df',3);rect(x+5,y+5,w-10,h-10,col)
- for(let j=12;j<w-30;j+=36){rect(x+j,y+14,24,17,'#0002');rect(x+j,y+11,22,16,'#edf0e9');rect(x+j+3,y+14,16,9,'#85939a')}
- for(let j=12;j<w-15;j+=24)rect(x+j,y+h,14,6,'#394953')
+$('focus').onclick=focusIncident
+$('drill').onclick=()=>{
+  if(!city.incident&&!city.drill(selected)){
+    dialog('Waiting for traffic','<p>No two cars are close enough for a drill yet. Let traffic build for a few more seconds.</p>')
+    return
+  }
+  focusIncident();play(true)
 }
-const colors=['#ef6449','#fffaf0','#56b6e9','#ffd05d','#bdbed0','#fafafa','#264b6a','#77d8b8']
-function auto(x,y,k){
- rect(x-10,y-4,24,13,'#15212688',4);rect(x-12,y-6,24,12,colors[k],3);rect(x-8,y-5,14,10,'#294150',2);rect(x-5,y-5,7,10,colors[k],1)
- for(let a of [-5,3]){rect(x+10,y+a,2,2,'#fffbd6');rect(x-12,y+a,2,2,'#ec473d')}
+$('plus').onclick=()=>view.zoomAt(1.25)
+$('minus').onclick=()=>view.zoomAt(.8)
+$('centre').onclick=()=>{view.zoom=view.defaultZoom;select(selected)}
+$('unfollow').onclick=()=>{view.follow=null}
+$('full').onclick=async()=>{
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }catch{fold(!$('panel').classList.contains('collapsed'))}
 }
-rect(0,0,900,540,'#a8cf83')
-for(let x=0;x<900;x+=38)for(let y=0;y<540;y+=38)rect(x,y,38,38,(x+y)%76?'#ffffff08':'#00000003')
-for(let w of [148,121,114]){
- let color=w===148?'#dadac9':w===121?'#788185':'#46505b'
- rect(450-w/2,0,w,540,color);rect(0,270-w/2,900,w,color)
+if(!document.fullscreenEnabled)$('full').hidden=true
+const pointers=new Map()
+let dragged=false,down
+const distance=()=>{
+  const [a,b]=pointers.values()
+  return Math.hypot(a.x-b.x,a.y-b.y)
 }
-roof(-16,14,192,110,'#c5c6bf');roof(712,405,210,122,'#d1b49c');roof(19,389,137,95,'#baa999')
-for(let [x,y] of [[554,12],[181,370]]){
- rect(x,y,155,105,'#818c8c',6)
- for(let j=0;j<7;j++){
- rect(x+9+j*22,y+6,2,35,'#eeeada');rect(x+9+j*22,y+65,2,35,'#eeeada')
- c.save();c.translate(x+20+j*22,y+24);c.rotate(Math.PI/2);if(j%3===0)auto(0,0,j);if(j===1||j===4)auto(57,0,j);c.restore()
- }}
-for(let [x,y] of [[224,38],[304,98],[254,129],[323,18],[755,65],[833,112],[877,35],[580,415],[629,477],[35,515],[286,510]])tree(x,y,30)
-for(let x=15;x<900;x+=51)if(Math.abs(x-450)>100)for(let y of [168,363])tree(x,y,15+(x%9))
-for(let y of [26,80,134,402,456,510])for(let x of [350,550])tree(x,y,17)
-function rotate(i){c.save();c.translate(450,270);c.rotate([0,Math.PI,Math.PI/2,-Math.PI/2][i])}
-for(let i=0;i<4;i++){
- rotate(i)
- rect(-460,1,405,2,'#ffcf65');rect(-460,53,405,2,'#d8ded9')
- rect(-460,42,375,1,"#b6bec5")
- for(let y=-50;y<53;y+=10)rect(-77,y,15,5,'#e4e8df')
- rect(-82,4,3,49,'#fff')
- c.restore()
+const relative=e=>({x:e.clientX-canvas.getBoundingClientRect().left,y:e.clientY-canvas.getBoundingClientRect().top})
+function pan(dx,dy){
+  view.follow=null
+  view.camera.x-=dx/view.zoom;view.camera.y-=dy/view.zoom
+  view.adjust()
 }
-rect(63,201,142,32,'#126d57',5);rect(67,205,134,24,'#f6fff7',3);rect(68,206,132,22,'#126d57',3)
-c.fillStyle='white';c.font='bold 15px Arial';c.fillText('TO  401    EAST',81,222)
-const bg=document.createElement('canvas');bg.width=900;bg.height=540;bg.getContext('2d').drawImage(canvas,0,0)
-let m,baseline,playing=true,challenge=false,speed=1
-function restart(run=false){
- challenge=run;playing=true;m=model();baseline=model()
- for(let n=0;n<3000;n++)baseline.step(defaults)
- $('start').textContent=run?'End challenge':'Start challenge'
- $('goal').innerHTML='<strong style="font-size:16px;letter-spacing:0">'+(run?'Challenge in progress':'Practice mode')+'</strong><br>Beat '+seconds(baseline.wait)+' car-seconds of stopped time with the same arrivals.'
- $('pause').textContent='Ⅱ'
+canvas.onpointerdown=e=>{
+  canvas.setPointerCapture(e.pointerId)
+  down=relative(e);pointers.set(e.pointerId,down)
+  dragged=pointers.size>1
+  canvas.classList.add('drag')
 }
-const seconds=v=>(v/10).toFixed(1)
-function draw(){
- c.drawImage(bg,0,0)
- m.lanes.forEach((lane,i)=>{
- rotate(i)
- for(let car of lane)auto(car.x+car.v*elapsed/1000,22,car.color)
- rect(-112,62,44,20,'#263134',6)
- for(let j=0;j<3;j++)circle(-103+j*13,72,5,(m.phase===2*(i>>1)?2:m.phase===2*(i>>1)+1&&m.age<20?1:0)===j?['#ff5449','#ffcb44','#49fa8b'][j]:'#101c21')
- c.restore()
- })
- const pad=n=>String(Math.floor(n)).padStart(2,'0')
- $('clock').textContent=[8,12,5,10][$('period').selectedIndex]+':'+pad(m.t/600)+':'+pad(m.t/10%60)+($('period').selectedIndex?' PM':' AM')
- $('count').textContent=m.count;$('queue').textContent=m.q;$('delay').textContent=seconds(m.wait)+' s'
- $('timer').textContent=(m.phase%2?'Clear':m.phase?'N–S':'E–W')+' · '+Math.max(0,Math.ceil((m.phase%2?7:settings[1+m.phase/2])-m.age/10))+'s'
+canvas.onpointermove=e=>{
+  const old=pointers.get(e.pointerId)
+  if(!old)return
+  const p=relative(e),dist=pointers.size===2?distance():0
+  pointers.set(e.pointerId,p)
+  if(Math.hypot(p.x-down.x,p.y-down.y)>4)dragged=true
+  if(dist>0){
+    const [a,b]=pointers.values()
+    view.zoomAt(distance()/dist,(a.x+b.x)/2,(a.y+b.y)/2)
+  }else if(dragged)pan(p.x-old.x,p.y-old.y)
 }
-function show(title,msg){$('heading').textContent=title;$('message').textContent=msg;$('modal').showModal()}
-$('start').onclick=()=>restart(!challenge)
-$('period').onchange=()=>restart()
-$('reset').onclick=()=>restart(challenge)
-$('pause').onclick=()=>{if(m.t>=3000){restart();return}playing=!playing;$('pause').textContent=playing?'Ⅱ':'▶'}
-document.querySelectorAll('.rate').forEach(btn=>btn.onclick=()=>{document.querySelector('.active').classList.remove('active');btn.classList.add('active');speed=parseInt(btn.textContent)})
-$('closeBtn').onclick=()=>$('modal').close()
-$('help').onclick=()=>show('How to play','Pick a time of day. Morning traffic favours east–west travel. Evening traffic favours north–south. Try longer greens on the busier road.\n\nStart a challenge to replay the same five minutes as the baseline (50 km/h, 30 seconds each way). Change settings live. Shortening an active green can end it immediately. Each change adds two seconds of amber and five of all-red clearance. Cars stop entering on amber.\n\nOne car stopped for ten seconds costs ten car-seconds. Queues beyond the map count too. Lowest total wins. Restart replays your mode. Changing scenario returns to practice.\n\nThis simplified model has one through lane per approach, no turns or pedestrians, and synthetic arrivals.')
-restart()
-let last=performance.now(),elapsed=0
+canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+  pointers.delete(e.pointerId)
+  if(!pointers.size)canvas.classList.remove('drag')
+}
+canvas.onpointerup=e=>{
+  pointers.delete(e.pointerId)
+  if(dragged||pointers.size)return
+  const pt=relative(e),p=view.world(pt.x,pt.y)
+  const dist=o=>Math.hypot(p.x-o.x,p.y-o.y)*view.zoom
+  const hit=view.targets.filter(o=>dist(o)<(o.node?22:Math.max(14*view.zoom,15))).sort((a,b)=>dist(a)-dist(b))[0]
+  if(hit?.node){select(hit.node.id);fold(false)}
+  else view.follow=hit?.car||null
+}
+canvas.onwheel=e=>{
+  e.preventDefault()
+  const p=relative(e)
+  view.zoomAt(Math.exp(-Math.sign(e.deltaY)*Math.min(Math.abs(e.deltaY)*.0025,.23)),p.x,p.y)
+}
+$('mini').onpointerdown=e=>{
+  $('mini').setPointerCapture(e.pointerId)
+  navigate(e)
+}
+$('mini').onpointermove=e=>{if($('mini').hasPointerCapture(e.pointerId))navigate(e)}
+function navigate(e){
+  const b=$('mini').getBoundingClientRect()
+  view.follow=null
+  view.move((e.clientX-b.left)/b.width*W,(e.clientY-b.top)/b.height*H)
+}
+window.addEventListener('keydown',e=>{
+  if($('modal').open||['INPUT','SELECT','BUTTON'].includes(e.target.tagName))return
+  const offset={ArrowLeft:[60,0],ArrowRight:[-60,0],ArrowUp:[0,60],ArrowDown:[0,-60]}[e.key]
+  if(offset){e.preventDefault();pan(...offset)}
+  if(e.key===' '){e.preventDefault();$('pause').click()}
+})
+const pad=n=>String(n).padStart(2,'0')
+function stats(){
+  const n=city.nodes[selected],hour=city.hour
+  value('clock',(Math.floor(hour)%12||12)+':'+pad(Math.floor(hour*60)%60)+(hour>=12?' PM':' AM'))
+  const day=hour>=6&&hour<19.5
+  if(daylight!==day){daylight=day;$('weather').innerHTML=icon(day?'sun':'moon')}
+  value('count',fmt(city.cleared));value('queue',fmt(city.stopped))
+  value('crossed',fmt(city.crossed));value('delay',fmt(city.wait)+' s')
+  const state=Math.max(signal(n,0),signal(n,1))
+  value('phase',['East–west green',state?'Amber':'All red','North–south green',state?'Amber':'All red','Pedestrians'][n.phase])
+  value('timer',Math.max(0,Math.ceil(phaseLength(n,rules)-n.age-.00001))+' s')
+  if($('lamps').dataset.state!==String(state)){
+    $('lamps').dataset.state=state
+    Array.from($('lamps').children).forEach((l,j)=>{
+      l.classList.toggle('on',j===state);l.style.color=['#ff685e','#ffcb60','#5bffc4'][j]
+    })
+  }
+  if(challenge&&!finished){
+    const t=Math.max(0,Math.ceil(300-city.t-1e-6))
+    const timer=Math.floor(t/60)+':'+pad(t%60)
+    value('mode','Challenge · '+timer)
+    $('fold').childNodes[1].textContent='Controls · '+timer
+  }
+  $('event').hidden=!city.incident
+  if(city.incident){
+    const age=city.t-city.incident.start
+    value('detail','Junction '+(city.incident.r.node.id+1)+' · '+(age<11?'Crash reported':age<36?'Responders on scene':'Road reopened'))
+  }
+  const drillName=city.incident?'Find crash':'Crash drill'
+  if($('drill').lastChild.textContent!==drillName)$('drill').lastChild.textContent=drillName
+  $('follow').hidden=!view.follow
+  if(view.follow)$('follow').querySelector('span').textContent='Car '+view.follow.id+' · '+Math.round(view.follow.v*.72)+' km/h'
+}
 function frame(now){
- if(playing&&!$('modal').open)elapsed+=Math.min(200,now-last)*speed
- last=now
- while(elapsed>=100){
- elapsed-=100;m.step(settings)
- if(m.t===3000){
- if(challenge){
- const d=baseline.wait-m.wait
- show(d>0?'Baseline beaten!':d===0?'A perfect tie':'Try another timing plan','Your stopped time was '+seconds(m.wait)+' car-seconds. The baseline scored '+seconds(baseline.wait)+'.\n\nYou cleared '+m.count+' cars against '+baseline.count+' for the baseline. Your stopped time was '+Math.abs(100*d/baseline.wait).toFixed(1)+'% '+(d>0?'lower':d<0?'higher':'different')+'.')
- playing=false;challenge=false;$('start').textContent='Play again';$('goal').textContent='Round complete · '+seconds(m.wait)+' vs '+seconds(baseline.wait)+' car-seconds.';$('pause').textContent='▶';elapsed=0
- }else restart()
- }
- }
- draw();requestAnimationFrame(frame)
+  if(running&&!$('modal').open)elapsed+=Math.min(.25,(now-last)/1000)*rate
+  last=now
+  while(elapsed>=DT){
+    elapsed-=DT
+    city.step(rules)
+    if(challenge&&city.t>=300-.00001){finish();elapsed=0;break}
+  }
+  view.draw(city,selected,elapsed/DT);stats()
+  requestAnimationFrame(frame)
 }
+fold(mobile())
+view.zoom=view.defaultZoom
+select(selected)
+setTimeout(()=>$('tip').style.opacity=0,6500)
+last=performance.now()
 requestAnimationFrame(frame)
