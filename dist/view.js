@@ -68,6 +68,11 @@ export class View{
     const {x,y}=this.world(0,0),w=this.w/this.zoom,h=this.h/this.zoom
     box(c,x,y,w,h,'#bafae237')
     c.lineWidth=105;c.strokeStyle='#80fdd5';c.strokeRect(x,y,w,h)
+    for(const item of m.patrol.cases){
+      const p=position(item.car)
+      dot(c,p.x,p.y,250,'#152634')
+      dot(c,p.x,p.y,175,item.sent?'#78bfff':'#ffab41')
+    }
     if(m.incident){
       const p=position(m.incident.a)
       dot(c,p.x,p.y,190,'#ff7258')
@@ -79,6 +84,9 @@ export class View{
     for(const r of m.roads)for(const lane of r.lanes)for(const car of lane)
       cars.push({car,...position(car,blend)})
 
+    for(const item of m.patrol.cases)if(!item.inside){
+      cars.push({car:item.car,...position(item.car,blend)})
+    }
     const followed=this.follow&&cars.find(p=>p.car===this.follow)
     if(followed)this.move(followed.x,followed.y)
     else this.follow=null
@@ -252,7 +260,52 @@ export class View{
       c.restore()
       if(badges.length===6)break
     }
+    this.drawPatrol(m,dark,blend)
     this.miniMap(m,selected)
+  }
+  drawPatrol(m,dark,blend){
+    const c=this.c,z=this.zoom
+    const unit=(r,s,y)=>{
+      const p=roadPosition(r,s,y)
+      c.save();c.translate(p.x,p.y);c.rotate(p.a)
+      const size=Math.max(1,.63/z)
+      c.scale(size,size)
+      vehicle(c,0,1,true,dark,'police')
+      for(const sign of [-1,1]){
+        const color=sign<0?'#ff403f':'#258dff'
+        box(c,-2,sign*3-3,4,6,color,1)
+        if((Math.floor(m.t*6)%2===0)===(sign<0)){
+          glow(c,0,sign*5,37,color+'cf')
+          dot(c,0,sign*4,2.6,'#feffff')
+        }
+      }
+      c.restore()
+    }
+    for(const miss of m.patrol.misses){
+      const t=m.t-miss.start
+      unit(miss.r,-151-Math.min(655,miss.r.length-166)*(1-t/10),43)
+    }
+    for(const item of m.patrol.cases){
+      if(item.finished)continue
+      const p=position(item.car,blend)
+      if(item.sent){
+        const age=m.t-item.time,progress=smooth(age/7)
+        const start=Math.max(-item.r.length+18,item.start-475)
+        const finish=item.stop-43
+        unit(item.r,mix(start,finish,progress),mix(34,45,progress))
+      }
+      const color=item.sent?'#8fc8ff':'#ffc25c'
+      c.save();c.translate(p.x,p.y);c.scale(1/z,1/z)
+      const radius=Math.max(11,17*z)
+      c.lineWidth=2;c.strokeStyle=color;c.beginPath();c.arc(0,0,radius,0,7);c.stroke()
+      const y=-radius-17
+      line(c,[0,-radius,0,y],color,2)
+      dot(c,0,y,12,'#102033');dot(c,0,y,10,color)
+      c.fillStyle='#142133';c.font='bold 15px Arial';c.textAlign='center';c.textBaseline='middle'
+      c.fillText(item.stopped?'✓':item.sent?'P':'!',0,y+.5)
+      c.restore()
+      this.targets.unshift({car:item.car,x:p.x,y:p.y+y/z})
+    }
   }
   emergency(m,dark){
     const {s,r,start}=m.incident,t=m.t-start,c=this.c

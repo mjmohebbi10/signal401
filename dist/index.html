@@ -16,7 +16,10 @@
     <div><i data-icon="walk"></i><div>Crossings<b id="crossed">0</b></div></div>
     <div><i data-icon="watch"></i><div>Stopped time<b id="delay">0 s</b></div></div>
   </div>
+  <div class="actions">
+  <button id="police" aria-label="Police dispatch" title="Police dispatch"><i data-icon="shield"></i> Police <b id="wanted" hidden></b></button>
   <button id="help" title="How to play" aria-label="How to play"><i data-icon="help"></i><span>How to play</span></button>
+  </div>
 </header>
 <main>
   <canvas id="city" tabindex="0" aria-label="Waterloo, Ontario. Drag to pan, scroll to zoom, select a junction or car. Arrow keys move the map."></canvas>
@@ -58,6 +61,7 @@
   <div id="minimap" class="panel"><canvas id="mini" width="400" height="330" aria-label="City overview, click to navigate"></canvas><div><i data-icon="pin"></i>Waterloo, Ontario</div></div>
   <div id="credit"><span id="scale"></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
   <button id="campus" class="panel" title="Zoom to campus"><i data-icon="pin"></i>UW campus</button>
+  <button id="bulletin" class="panel" hidden><i data-icon="hazard"></i><span id="news" role="status"></span></button>
   <div id="tip">Drag to pan · Scroll to zoom · Click a car to follow</div>
   <nav class="panel">
     <div class="select time"><i id="weather" data-icon="sun"></i><b id="clock">8:00 AM</b><i data-icon="down"></i>
@@ -70,6 +74,19 @@
     </div>
   </nav>
 </main>
+<dialog id="dispatch" class="panel">
+  <div class="line"><h2><i data-icon="shield"></i> Police dispatch</h2><button id="cancelPolice" aria-label="Close dispatch"><i data-icon="close"></i></button></div>
+  <p id="dispatchCopy"></p>
+  <div id="record"><div>Active<b id="activeCount"></b></div><div>Stopped<b id="wins"></b></div><div>Missed<b id="missed"></b></div><div>False calls<b id="wrong"></b></div></div>
+  <div id="callForm">
+    <label for="location">Which junction is the driver approaching?</label>
+    <div class="select"><i data-icon="pin"></i><select id="location"><option value="">Choose a junction</option></select><i data-icon="down"></i></div>
+    <button id="sendUnit" disabled><i data-icon="alert"></i>Send patrol car</button>
+  </div>
+  <button id="locate"><i data-icon="target"></i><span>Find driver</span></button>
+  <button id="training"><i data-icon="flag"></i>Start two-driver drill</button>
+  <small>In-game dispatch only · Traffic pauses while you report.</small>
+</dialog>
 <dialog id="modal" class="panel">
   <div class="line"><h2 id="heading">How to play</h2><button id="dismiss" aria-label="Close"><i data-icon="close"></i></button></div>
   <div id="info"></div>

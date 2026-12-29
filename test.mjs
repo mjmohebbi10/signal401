@@ -31,7 +31,7 @@ for(const [hour,speed] of [[8,50],[22,80],[17,30],[6,80]]){
             assert(Number.isFinite(position(car).x))
             turns++
           }
-          maxSpeed=Math.max(maxSpeed,car.v*.72)
+          if(!car.case)maxSpeed=Math.max(maxSpeed,car.v*.72)
         }
       }
     }

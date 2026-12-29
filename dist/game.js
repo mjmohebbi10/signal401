@@ -2,6 +2,7 @@ import {carStreet,kmh,City,DT,W,H,defaults,phaseLength,position,signal} from './
 import {View} from './view.js'
 const $=id=>document.getElementById(id)
 const shapes={
+  shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 7l1.4 2.8 3.1.5-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.5z',
   car:'M3 10l2.5-6h13L21 10M3 10h18v8H3zM5 18v2m14-2v2M6 14h2m8 0h2M1 9h2m18 0h2',
   queue:'M4 4v16m8-16v16m8-16v16',
   walk:'M12 4a1.6 1.6 0 1 0 3.2 0 1.6 1.6 0 1 0-3.2 0M6 14l1-5 5-2 4 5 4 1m-8-6-2 7 5 3 1 5m-6-8-2 5-4 3',
@@ -38,6 +39,7 @@ $('help').onclick=()=>dialog('How to play',`
 <p><b>Explore.</b> Drag or use arrow keys to pan. Scroll, pinch or use + and − to zoom. Tap a moving car to follow its speed. Drag to release it.</p>
 <p><b>Set a street limit.</b> Choose a street at the junction or tap a map label. The slider sets both directions along that entire street. Apply citywide copies it to every simulated street. Live speeds keeps the km/h labels on. A car at 50 km/h covers about 139 metres in ten simulated seconds. Cars accelerate over time and brake for queues, signals and turns.</p>
 <p><b>Time the lights.</b> Tap a numbered marker or choose a street. Set each direction’s green time. Sync copies both timings across town. Every cycle includes amber, clearance and a 17-second pedestrian phase. Cars use the outside lane for right turns.</p>
+<p><b>Police dispatch.</b> In practice, look for amber exclamation marks. Follow a weaving driver, note the junction ahead, then choose Police and report that junction. A wrong call ties up dispatch for nine seconds. Use the two-driver drill to try it immediately.</p>
 <p><b>Practice.</b> Change the clock to jump to a time of day. One minute advances the city by an hour. Random crashes are several minutes apart. Crash drill triggers a response on demand. Tap the alert to find it.</p>
 <p><b>Challenge.</b> Beat the default street limits and 30-second green plan on the same five minutes of traffic. Incidents are disabled and the clock runs at simulation time. Time selection returns to practice.</p>
 <p>The map uses simplified <a target="_blank" href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> geometry in Waterloo, Ontario. The <a href="waterloo.js" download>adapted map data</a> is available under the ODbL. Traffic, speed settings, lanes, signals and emergency events are simulated. Smaller streets are shown for context.</p>`)
@@ -138,6 +140,7 @@ function restart(run){
   elapsed=0
   play(true)
   $('drill').hidden=run
+  $('police').hidden=run
   if(run){
     const base=new City(city.start,false),set=defaults()
     for(let k=0;k<300/DT;k++)base.step(set)
@@ -272,11 +275,86 @@ function navigate(e){
   view.move((e.clientX-b.left)/b.width*W,(e.clientY-b.top)/b.height*H)
 }
 window.addEventListener('keydown',e=>{
-  if($('modal').open||['INPUT','SELECT','BUTTON'].includes(e.target.tagName))return
+  if($('dispatch').open||$('modal').open||['INPUT','SELECT','BUTTON'].includes(e.target.tagName))return
   const offset={ArrowLeft:[60,0],ArrowRight:[-60,0],ArrowUp:[0,60],ArrowDown:[0,-60]}[e.key]
   if(offset){e.preventDefault();pan(...offset)}
   if(e.key===' '){e.preventDefault();$('pause').click()}
 })
+for(const n of city.nodes)$('location').add(new Option((n.id+1)+' · '+n.name,n.id))
+function watchDriver(item){
+  if(!item)return
+  $('dispatch').close()
+  if(mobile())fold(true)
+  select(item.r.node.id,false)
+  axis=item.r.node.streets.indexOf(item.r.name)
+  controls()
+  const p=position(item.car)
+  view.move(p.x,p.y,1.15)
+  view.follow=item.car
+}
+function nextDriver(){
+  const list=city.patrol.active
+  if(!list.length)return null
+  const i=list.findIndex(e=>e.car===view.follow)
+  return list[(i+1)%list.length]
+}
+$('police').onclick=()=>{
+  if(challenge)return
+  const patrol=city.patrol,active=patrol.active.length
+  value('activeCount',active)
+  value('wins',patrol.stops)
+  value('missed',patrol.escaped)
+  value('wrong',patrol.wrong)
+  const cooldown=Math.ceil(patrol.cooldown-city.t)
+  const responding=patrol.cases.find(e=>e.sent)
+  const following=patrol.active.some(e=>e.car===view.follow)
+  $('callForm').hidden=!active||cooldown>0
+  $('training').hidden=!!patrol.cases.length
+  $('locate').hidden=!active&&!responding
+  $('locate').querySelector('span').textContent=!active?'Watch patrol':following&&active>1?'Find next driver':following?'Return to driver':'Find driver'
+  $('location').value=''
+  $('sendUnit').disabled=true
+  value('dispatchCopy',active?(cooldown>0?'A patrol is checking the last report. Dispatch reopens in '+cooldown+' simulation seconds.':'Find the amber marker, follow the car and check the junction ahead. Report one location per call.'):responding?'A patrol is handling your report. Follow the unit to watch the stop.':'No active reports. Reckless drivers are rare. Try a drill to practise spotting two drivers in different areas.')
+  $('dispatch').showModal()
+}
+$('cancelPolice').onclick=()=>$('dispatch').close()
+$('locate').onclick=()=>watchDriver(nextDriver()||city.patrol.cases.find(e=>e.sent))
+$('training').onclick=()=>{
+  if(city.patrol.spawn(city,2,selected)){
+    city.patrol.until=0
+    document.querySelector('.rate').click()
+    watchDriver(city.patrol.active[0])
+    play(true)
+  }
+}
+$('location').onchange=()=>{$('sendUnit').disabled=$('location').value===''}
+$('sendUnit').onclick=()=>{
+  if($('location').value==='')return
+  const result=city.patrol.report(city,+$('location').value)
+  if(!result)return
+  $('dispatch').close()
+  if(result.match)watchDriver(result.car.case)
+  else{
+    if(mobile())fold(true)
+    select(result.r.node.id,false)
+    const p=position({road:result.r,turn:false,s:-188,crash:0})
+    view.move(p.x,p.y,.86)
+  }
+  play(true)
+}
+$('bulletin').onclick=()=>{
+  const item=nextDriver()||city.patrol.cases.find(e=>e.sent)
+  if(item)watchDriver(item)
+  else $('police').click()
+}
+function patrolStatus(){
+  const patrol=city.patrol,active=patrol.active.length
+  $('wanted').hidden=!active
+  value('wanted',active)
+  const notice=patrol.until>city.t?patrol.notice:''
+  $('bulletin').hidden=challenge||(!notice&&!active)
+  value('news',notice||(active===1?'Reckless driver · Locate':active+' reckless drivers · Locate'))
+}
 const pad=n=>String(n).padStart(2,'0')
 function stats(){
   const n=city.nodes[selected],hour=city.hour
@@ -310,16 +388,19 @@ function stats(){
   $('follow').hidden=!view.follow
   if(view.follow){
     const name=carStreet(view.follow)
-    $('follow').querySelector('span').textContent=name+' · '+Math.round(kmh(view.follow.v))+' km/h · '+(view.follow.v/5).toFixed(1)+' m/s · Limit '+rules.limits[name]
+    const item=view.follow.case
+    const heading=item&&!item.sent?'Toward #'+(item.r.node.id+1)+' · ':''
+    $('follow').querySelector('span').textContent=heading+name+' · '+Math.round(kmh(view.follow.v))+' km/h · '+(view.follow.v/5).toFixed(1)+' m/s · Limit '+rules.limits[name]
   }
   const metres=[500,200,100,50,20,10,5].find(d=>d*5*view.zoom<=126)||5
   value('scale',metres+' m')
   $('scale').style.width=metres*5*view.zoom+'px'
+  patrolStatus()
   const peak=view.peak
   value('actual',peak<0?'No cars on '+street():('Fastest on '+street()+' · '+Math.round(kmh(peak))+' km/h'))
 }
 function frame(now){
-  if(running&&!$('modal').open)elapsed+=Math.min(.25,(now-last)/1000)*rate
+  if(running&&!$('modal').open&&!$('dispatch').open)elapsed+=Math.min(.25,(now-last)/1000)*rate
   last=now
   while(elapsed>=DT){
     elapsed-=DT

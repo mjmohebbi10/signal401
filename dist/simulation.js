@@ -1,4 +1,5 @@
 // Lengths are in map units (5 per metre). The simulation runs at 20 Hz.
+import {Patrol} from './patrol.js'
 import {nodes,streetNames,makeNetwork,CLEAR,BEND,routePosition} from './network.js'
 export {W,H,local,streetNames} from './network.js'
 export const DT=.05
@@ -33,7 +34,9 @@ export function position(car,blend=1){
   const fromStart=s+r.length-CLEAR
   const t=clamp(turn?(s-SPLIT)/103:fromStart/110,0,1)
   const offset=11+22*(turn?smooth(t):car.fromRight?1-smooth(t):0)
-  const p=routePosition(r,+turn,s,offset+car.crash*2*(car.impact??1))
+  const lateral=car.case?mix(car.lastOffset??car.offset,car.offset,blend):offset
+  const p=routePosition(r,+turn,s,lateral+car.crash*2*(car.impact??1))
+  if(car.case)p.a+=Math.atan2((car.offset-(car.lastOffset??car.offset)),Math.max(1.5,car.v*DT))
   if(car.crash)p.a+=car.crash*.27*car.impact
   else if(turn||car.fromRight)p.a+=(turn?1:-1)*Math.atan(22*6*t*(1-t)/(turn?103:110))
   return p
@@ -63,6 +66,7 @@ export class City{
     this.traffic=rng(401)
     this.walk=rng(402)
     this.chance=rng(seed)
+    this.patrol=new Patrol(rng(seed^0xab198cdf))
     this.t=0
     this.nextCrash=300+this.chance()*480
     this.incident=null
@@ -142,6 +146,7 @@ export class City{
     this.signals(rules)
     const demandNow=rates(this.hour)
     this.respond()
+    this.patrol.update(this,rules.limits,DT)
     const transfers=[]
     for(const r of this.roads){
       const [main,right]=r.lanes
@@ -225,7 +230,7 @@ export class City{
     if(this.incident||!this.practice)return false
     const options=[]
     for(const r of this.roads){
-      if(r.exit)continue
+      if(r.exit||this.patrol.cases.some(item=>item.r===r))continue
       const lane=r.lanes[0]
       for(let i=1;i<lane.length;i++){
         const a=lane[i-1],b=lane[i]
