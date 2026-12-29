@@ -4,6 +4,26 @@ Can changing signal timing reduce the time drivers spend stopped across a networ
 
 Signal 401 is a browser game centred on the University of Waterloo in Ontario. The 3.24 × 2.67 km map contains 24 playable junctions and 51 links spanning about 25.2 km of roads. The network includes University Avenue, Ring Road, Columbia Street, Phillip Street and the streets around Wilfrid Laurier University. Use UW campus for an overview or select a numbered intersection to see its signals. You can change signal timings independently or apply the same plan everywhere. Click a car to follow it, or drag and zoom to watch a whole corridor. The clock menu changes demand and lighting. In practice an hour passes each simulated minute.
 
+## Playing against the AI
+
+Choose **AI mode** to watch all 24 signals respond to traffic. Pick a junction to see the two queue counts and green times. The second city uses fixed 30-second greens. **Details** compares their stopped time, completed trips and crossings. The clock advances an hour per simulation minute in this mode.
+
+Choose **vs AI** for a five-minute duel. Pick your start time and opponent. Change the green times while you play, or pause to plan your next move. Both cities start with the same vehicles, incoming trip requests, signal phases and speed limits. The player's signals and the opponent's signals run independently. Both clocks advance in real time at 1×. Police events and random incidents are disabled for both cities. **Manual** keeps the original practice and scored challenge, including dispatch.
+
+The winner has the fewest total stopped car-seconds, rounded to whole seconds. Completed trips break a tie. The result is a draw if both totals match. Open the comparison to jump to the junctions with the biggest differences. A CSV export includes the controller and green times at the moment of export. The points column is blank for AI comparisons.
+
+| Level | How the controller chooses green times |
+| --- | --- |
+| Noob | Usually picks a side at random every 24 seconds. |
+| Medium | Checks every 18 seconds and sometimes shifts five seconds based on an older queue. |
+| Pro | Checks every 10 seconds and shifts up to 15 seconds toward the longer queue. |
+| Hacker | Starts a little above Pro. Adjusts the mix of strategies across junctions between duels based on the player's results. |
+| God | Checks every two seconds. Gives stopped vehicles full weight and approaching traffic within 125 metres partial weight. Smooths the demand estimate and shortens an empty green when cross traffic is waiting. |
+
+The controllers in [dist/adaptive.js](dist/adaptive.js) use explicit rules. They have no access to future arrivals. Green times stay between 10 and 60 seconds. The same amber, clearance and pedestrian phases apply at every level. An easier controller can still win an individual round.
+
+Hacker uses a skill estimate and completed-duel count stored locally in the browser. The estimate depends on the opponent and relative waiting-time margin, with less weight for very quiet rounds. If browser storage is unavailable, it lasts for the current page session only. Starting over or leaving a duel early does not update the estimate.
+
 ## Watching a lane change
 
 Choose **Evening rush · 5 PM**. Zoom in on University Avenue West at Phillip Street. Watch the two lanes as the queue grows at a red light. A driver with a clearer lane beside them can signal and move over. Click a car to see its speed and the direction of its lane change.
@@ -39,6 +59,7 @@ node scoring.test.mjs
 node demand.test.mjs
 node turns.test.mjs
 node lanes.test.mjs
+node adaptive.test.mjs
 ```
 
 ## Five-minute challenge
@@ -80,10 +101,11 @@ The City of Waterloo’s Transportation Master Plan modelled weekday peak contro
 ## How it works
 
 - **dist/simulation.js** advances the simulation in steps of 0.05 seconds. Five map units equal one metre. Vehicles target 87–100% of the posted limit and slow for queues and turns.
-- **dist/art.js** draws the neighbourhood and vehicle bodies. **dist/view.js** draws traffic, responders and the minimap. **dist/daylight.js** blends peach at sunrise, clear midday light, gold at 5 PM and a coral and violet sunset. Try 6 AM and 6:30 PM to see shadows cast in opposite directions. The lighting follows a fixed game day, independent of the season.
+- **dist/art.js** draws the neighbourhood and vehicle bodies. **dist/view.js** draws traffic, responders and the minimap. **dist/daylight.js** and **dist/sky.js** blend an orange sunrise, clear midday light and a pink and violet sunset that lasts from 5 to 7 PM. Try 6 AM and 6:30 PM to see shadows cast in opposite directions. The lighting follows a fixed game day, independent of the season.
 - **dist/demand.js** interpolates a synthetic weekday schedule for main roads and side streets, with extra morning arrivals near UW, Laurier and Waterloo Collegiate. Long arterial links receive the strongest commuter surge. Switching presets also changes initial traffic and foot traffic. Demand is lowest between midnight and 5 AM.
 - **dist/game.js** connects the controls to the simulation and runs the comparison alongside the player. **dist/performance.js** calculates scores, ranks queues and exports paired CSV data.
 - **scoring.test.mjs** checks scoring limits, fair arrivals, school and rush demand, a winning trial and the CSV totals. **patrol.test.mjs** checks dispatch, passing and stop behaviour.
+- **adaptive.test.mjs** checks opposing queues, green limits, equal demand, pedestrian clearance, wins and ties, all five levels at 5 PM, and Hacker adapting after a completed round.
 - **lanes.test.mjs** checks both directions, unsafe gaps, fast traffic approaching from behind, parallel travel through junctions and lighting transitions. **demand.test.mjs** checks street volumes in fresh starts and continuous overnight runs.
 - **test.mjs** checks four extended runs, lane spacing, signal clearance, scheduled incidents, cleanup and benchmark reproducibility.
 
