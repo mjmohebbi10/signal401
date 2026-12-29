@@ -30,6 +30,8 @@ Run the model checks with a recent Node.js release that supports ES module synta
 node test.mjs
 node patrol.test.mjs
 node scoring.test.mjs
+node demand.test.mjs
+node turns.test.mjs
 ```
 
 ## Five-minute challenge
@@ -56,7 +58,13 @@ Worse waiting and trip results lose points at the same rates. Each component rou
 
 The CSV contains a network total and 24 junction rows per plan. Junction waiting times sum to the network total. Use the network rows for citywide comparisons. Settings are a snapshot at export or at the end of the round, so keep them fixed during controlled trials. One car waiting for a second adds one car-second. Waiting includes vehicles moving below 0.72 km/h and pending arrivals. Ordinary trips finish at a local destination just beyond a junction or when vehicles leave the map. Average trip time covers completed trips only, with the clock starting at arrival or at the beginning of the run for existing traffic. A lower average can reflect a change in the mix of trips completed. Check completed trips and total waiting together.
 
-Run `node experiment.mjs > morning-rush.csv` to reproduce the [sample trial](morning-rush.csv). The file has three plans. Two runs dispatch immediately for both drivers and differ only in green time. The third is the in-game default with no calls. With enforcement held constant, 40-second greens completed 153 more trips and saved about 46 minutes of combined stopped time relative to 30-second greens. The mean time among completed trips rose from 129.8 to 130.5 seconds. More trips finished, but this result alone cannot tell us whether the same travellers arrived sooner.
+Run `node experiment.mjs > morning-rush.csv` to reproduce the [sample trial](morning-rush.csv). The file has three plans. Two runs dispatch immediately for both drivers and differ only in green time. The third is the in-game default with no calls. With enforcement held constant, 40-second greens completed 100 more trips and saved about 93 minutes of combined stopped time relative to 30-second greens. Mean time among completed trips fell from 107.6 to 105.4 seconds. Pedestrian crossings fell from 961 to 794, a trade-off worth exploring.
+
+## Comparing roads and time periods
+
+Choose a street under Speed limit to see the number of vehicles on that entire street in both directions. Click the score for the network total. Counts include moving and stopped vehicles on the map and exclude pending arrivals. Select 10 PM, 11 PM, midnight or 2 AM to start with lighter night traffic. A continuous run can have more cars than a fresh preset because earlier trips and queues still need time to clear.
+
+The weekday model assigns each street a typical flow, a commuter increase and a local school contribution. The rates are gameplay estimates in vehicles per hour per direction. They are not field counts. For initial traffic, expected vehicle count equals approach flow multiplied by estimated travel and signal time. This puts more cars on longer stretches of similar streets. Longer blocks also receive more local trips. Through drivers favour arterials at turns. Ring Road has modest campus demand even on its long sections, and campus trips end after a loop segment. Practice anticipates changes in rush demand to account for the accelerated clock. The five-minute challenge uses the selected time directly.
 
 ## Waterloo reference
 
@@ -64,14 +72,14 @@ The City of Waterloo’s Transportation Master Plan modelled weekday peak contro
 
 ## How it works
 
-- **dist/simulation.js** advances the simulation in steps of 0.05 seconds. Five map units equal one metre. Vehicles target 87–100% of the posted limit and slow for queues and right turns.
+- **dist/simulation.js** advances the simulation in steps of 0.05 seconds. Five map units equal one metre. Vehicles target 87–100% of the posted limit and slow for queues and turns.
 - **dist/art.js** draws the neighbourhood and vehicle bodies. **dist/view.js** draws movement, lighting, responders, the camera and the minimap.
 - **dist/demand.js** interpolates a synthetic weekday schedule for main roads and side streets, with extra morning arrivals near UW, Laurier and Waterloo Collegiate. Long arterial links receive the strongest commuter surge. Switching presets also changes initial traffic and foot traffic. At night demand falls and reaches its minimum near dawn.
 - **dist/game.js** connects the controls to the simulation and runs the comparison alongside the player. **dist/performance.js** calculates scores, ranks queues and exports paired CSV data.
 - **scoring.test.mjs** checks scoring limits, fair arrivals, school and rush demand, a winning trial and the CSV totals. **patrol.test.mjs** checks dispatch, passing and stop behaviour.
 - **test.mjs** checks four extended runs, lane spacing, signal clearance, scheduled incidents, cleanup and benchmark reproducibility.
 
-Each junction alternates greens on its two local axes, with amber and clearance after each. A protected 17-second pedestrian interval follows. Vehicles continue straight or turn right. At T junctions, vehicles with no straight route can also turn left. Sync copies green durations and preserves different starting phases.
+Each junction alternates greens on its two local axes, with amber and clearance after each. A protected 17-second pedestrian interval follows. Vehicles choose a through, left or right path where those roads exist. A left-turning vehicle signals from the inside lane and yields to opposing traffic. A queued left turn can get a five-second advance green while the opposing signal stays red. Through drivers can pass waiting left turns in the outside lane and merge after the junction. The scorecard counts completed left turns. Sync copies green durations and preserves different starting phases.
 
 Practice incidents are staged events involving two vehicles close together, independent of driver speed. The first can happen after 5–13 simulation minutes. Later incidents are scheduled 6–15 simulation minutes after clearance, subject to finding a suitable pair. A drill triggers the same event on demand. Responders use a simplified approach along the curb. Challenge crashes use the missed-driver conditions described above.
 
