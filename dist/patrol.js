@@ -3,13 +3,13 @@ import {clearSlot,laneOffset,setLane} from './lanes.js'
 // and change lanes more aggressively than normal drivers.
 const smooth=t=>(t=Math.min(1,Math.max(0,t)),t*t*(3-2*t))
 const mix=(a,b,t)=>a+(b-a)*t
+export const STOP_DELAY=7
 export class Patrol{
   constructor(random){
     this.random=random
     this.next=45+random()*45
     this.cases=[]
     this.misses=[]
-    this.stops=0
     this.caught=0
     this.wrong=0
     this.escaped=0
@@ -17,6 +17,7 @@ export class Patrol{
     this.until=0
     this.cooldown=0
   }
+  get stops(){return this.caught}
   get active(){return this.cases.filter(item=>!item.sent&&!item.finished)}
   tell(city,msg){
     this.notice=msg
@@ -112,10 +113,9 @@ export class Patrol{
         car.s=mix(item.start,item.stop,1-(1-u)**2)
         car.v=(item.stop-item.start)*2*(1-u)/3.4
         car.offset=mix(item.offset0,45,smooth(elapsed/2.5))
-        if(elapsed>=7&&!item.stopped){
+        if(elapsed+1e-6>=STOP_DELAY&&!item.stopped){
           item.stopped=true
-          this.stops++
-          if(item.scheduled)this.caught++
+          this.caught++
           this.tell(city,'Stopped at #'+(r.node.id+1)+' · '+this.stops+' successful stop'+(this.stops===1?'':'s'))
         }
         if(elapsed>=19)item.done=true

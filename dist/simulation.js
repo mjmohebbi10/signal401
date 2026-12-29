@@ -2,6 +2,7 @@
 import {campus,rates,arrivalsAt,demandFor,initialCars,sourceRate,turnChance,leftChance} from './demand.js'
 import {SPACE,STOP,movement,turningLeft,chooseRoute,startLane,setLane,arrive,laneOffset,changeLanes} from './lanes.js'
 export {movement,turningLeft} from './lanes.js'
+import {History} from './live.js'
 import {Patrol} from './patrol.js'
 import {nodes,streetNames,makeNetwork,CLEAR,BEND,routePosition} from './network.js'
 export {W,H,local,streetNames} from './network.js'
@@ -49,6 +50,7 @@ export function signal(node,axis,d){
   if(node.phase===axis*2+1 && node.age<2.5)return 1
   return 0
 }
+export const CLEAR_DELAY=36
 export class City{
   constructor(hour,practice=true,seed=401){
     this.start=hour
@@ -70,6 +72,8 @@ export class City{
     this.cleared=0
     this.stopped=0
     this.wait=0
+    this.vehicleSeconds=0
+    this.history=new History(DT)
     this.crossed=0
     this.leftTurns=0
     this.laneChanges=0
@@ -205,6 +209,7 @@ export class City{
     this.signals(rules,this.practice?rates(this.hour):demandNow)
     this.respond()
     this.patrol.update(this,rules.limits,DT)
+    let active=0
     const transfers=[]
     for(const r of this.roads){
       r.queued=0
@@ -229,6 +234,7 @@ export class City{
             lane.push(car)
           }
         }
+        active+=r.pending.length
         this.stopped+=r.pending.length
         r.queued=r.pending.length
       }
@@ -269,6 +275,7 @@ export class City{
           const previous=car.s
           car.s=gap<.05?limit:Math.min(limit,car.s+car.v*DT)
           if(previous<=STOP&&car.s>STOP&&out){out.reservations++;out.reserved[k]++}
+          if(!car.event)active++
           if(car.v<1&&!car.event){this.stopped++;r.queued++}
           if(car.s>=end){
             lane.splice(i--,1)
@@ -302,6 +309,8 @@ export class City{
       out.lanes[car.lane].push(car)
     }
     this.wait+=this.stopped*DT
+    this.vehicleSeconds+=active*DT
+    this.history.record(this)
   }
   drill(preferred=1){
     return this.practice&&this.collision(preferred,null,true)
@@ -324,7 +333,7 @@ export class City{
     b.crash=-1
     a.impact=b.impact=0
     a.v=b.v=0
-    if(!drill)this.crashes++
+    this.crashes++
     this.incident={r,a,b,drill,start:this.t,s:a.s-12,initial:b.s}
     return true
   }
@@ -337,7 +346,7 @@ export class City{
         b.s=mix(initial,a.s-24,clamp(age/.8,0,1))
         a.impact=b.impact=smooth((age-.7)/.4)
       }
-      if(age>=36&&incident.a.crash){
+      if(age>=CLEAR_DELAY&&incident.a.crash){
         incident.a.crash=incident.b.crash=0
         incident.r.lanes[0]=incident.r.lanes[0].filter(c=>c!==incident.b)
       }

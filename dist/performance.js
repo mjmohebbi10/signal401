@@ -1,18 +1,21 @@
+import {measures} from './live.js'
 import {campus,rates} from './demand.js'
 
 // Positive means the player saved time. Both cities advance one tick at a time.
 export const goal=.5
 export function result(city,base){
-  const saved=base.wait-city.wait
-  const pct=base.wait>0?100*saved/base.wait:0
-  const traffic=Math.sign(pct)*Math.min(20,Math.round(Math.abs(pct)*4))
-  const extra=city.cleared-base.cleared
-  const trips=base.cleared?Math.sign(extra)*Math.min(10,Math.round(100*Math.abs(extra)/base.cleared)):0
-  const catches=Math.min(2,city.patrol.caught)*10
-  const safety=-10*city.crashes
-  const score=Math.max(0,Math.min(100,50+traffic+trips+catches+safety))
-  const won=pct>=goal&&city.cleared>=base.cleared&&city.crashes===0&&city.patrol.caught>=1
-  return {saved,pct,traffic,trips,catches,safety,score,won}
+  const current=measures(city),reference=measures(base)
+  const delta=reference.wait-current.wait
+  const saved=Math.abs(delta)<1e-6?0:delta
+  const pct=reference.wait>1e-6?100*saved/reference.wait:saved===0?0:null
+  const traffic=pct==null?0:Math.sign(pct)*Math.min(20,Math.round(Math.abs(pct)*4))
+  const extra=current.cleared-reference.cleared
+  const trips=reference.cleared?Math.sign(extra)*Math.min(10,Math.round(100*Math.abs(extra)/reference.cleared)):0
+  const catches=Math.min(2,current.caught)*10
+  const safety=-10*current.crashes
+  const score=Math.max(0,Math.min(100,50+current.flow+traffic+trips+catches+safety))
+  const won=pct!=null&&pct>=goal&&city.cleared>=base.cleared&&city.crashes===0&&city.patrol.caught>=1
+  return {...current,reference:reference.wait,saved,pct,traffic,trips,catches,safety,score,won}
 }
 export function advice(city,rules,n){
   const queues=[0,0]
@@ -49,7 +52,7 @@ export function experimentCSV(city,base,settings,original,contest=null){
   const labels=contest?.labels??['player','default']
   for(const [label,m,rules] of [[labels[0],city,settings],[labels[1],base,original]]){
     const run=[contest?.mode??(m.practice?'practice':'challenge'),m.start,m.t.toFixed(2),label]
-    rows.push([...run,'network','','Waterloo simulation',m.wait.toFixed(2),contest?'':result(m,base).score,
+    rows.push([...run,'network','','Waterloo simulation',m.wait.toFixed(2),result(m,contest?.fixed??base).score,
       m.cleared,m.cleared?(m.journey/m.cleared).toFixed(2):'',m.crossed,m.crashes,m.patrol.caught,'','','','','',m.queueChanges])
     for(const n of m.nodes){
       const axes=n.id===19?['Ring Rd spur','Ring Rd loop']:n.axes

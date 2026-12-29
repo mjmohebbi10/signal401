@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {City,DT,defaults} from './dist/simulation.js'
 import {busiest,result,advice,experimentCSV} from './dist/performance.js'
+import {waitComparison,waitTotals} from './dist/live.js'
 import {demandFor,rates} from './dist/demand.js'
 
 const fixture=(wait,cleared,caught,crashes)=>({wait,cleared,patrol:{caught},crashes})
@@ -28,12 +29,63 @@ assert(demandFor(side,rates(17))>demandFor(side,rates(12)))
 assert.deepEqual(rates(24),rates(0))
 const training=new City(8),plan=defaults()
 assert(training.drill(0))
-assert.equal(training.crashes,0)
+assert.equal(training.crashes,1)
+assert.equal(training.drill(0),false)
+assert.equal(result(training,training).score,40)
 assert.equal(training.patrol.spawn(training,2),2)
 for(const item of training.patrol.active)training.patrol.report(training,item.r.node.id)
-for(let i=0;i<8/DT;i++)training.step(plan)
-assert.equal(training.patrol.stops,2)
+for(let i=1;i<7/DT;i++)training.step(plan)
 assert.equal(training.patrol.caught,0)
+training.step(plan)
+assert.equal(training.patrol.stops,2)
+assert.equal(training.patrol.caught,2)
+const both=result(training,training)
+assert.equal(both.catches,20)
+assert.equal(both.safety,-10)
+assert.equal(both.score,50+both.flow+10)
+for(let i=0;i<61/DT;i++)training.step(plan)
+const expired=result(training,training)
+assert.equal(expired.safety+expired.catches,0)
+assert.equal(expired.crashes,0)
+assert.equal(expired.caught,0)
+assert.equal(training.patrol.caught,2)
+assert.equal(training.crashes,1)
+assert(Math.abs(expired.elapsed-60)<1e-6)
+
+const empty=fixture(0,0,0,0)
+assert.equal(waitComparison(result(empty,empty)),'No waits yet')
+assert.equal(waitComparison(result(fixture(2,0,0,0),empty)),'2 s more')
+assert.equal(waitComparison(result(benchmark,benchmark)),'Even')
+assert.equal(waitComparison(result(fixture(999.7,100,0,0),benchmark)),'0.03% less')
+assert.equal(waitComparison(result(fixture(1000.05,100,0,0),benchmark)),'0.05 s more')
+assert.deepEqual(waitTotals(result(fixture(1000.05,100,0,0),benchmark)),['1,000.05 s','1,000 s'])
+const rush=new City(8),same=new City(8),changed=new City(8),quiet=new City(0)
+const local=defaults()
+local.greens[0]=[50,20]
+const scores=new Set()
+let firstMinute
+for(let i=1;i<=120/DT;i++){
+  rush.step(plan)
+  same.step(plan)
+  changed.step(local)
+  quiet.step(plan)
+  if(i===60/DT)firstMinute=rush.wait
+  if(i%20===0){
+    const at=result(rush,same)
+    assert.equal(at.saved,0)
+    assert.equal(at.traffic,0)
+    assert(at.moving>=0&&at.moving<=1)
+    scores.add(at.score)
+  }
+}
+assert(scores.size>3)
+const recent=result(rush,same)
+assert(Math.abs(recent.wait-(rush.wait-firstMinute))<1e-6)
+assert.deepEqual(result(rush,same),recent)
+assert(recent.wait>100*result(quiet,quiet).wait)
+assert.notEqual(result(changed,same).traffic,0)
+assert.notEqual(result(changed,same).score,recent.score)
+assert.equal(result(new City(17),new City(17)).wait,0)
 const base=new City(8,false),player=new City(8,false),other=defaults()
 other.greens=other.greens.map(()=>[40,40])
 for(let i=0;i<300/DT;i++){
@@ -55,6 +107,8 @@ assert.equal(player.patrol.caught,2)
 assert.equal(player.crashes,0)
 assert.equal(player.t,base.t)
 assert(result(player,base).won)
+assert.equal(result(player,base).wait,player.wait)
+assert.equal(result(player,base).catches,20)
 assert(result(player,base).score>result(base,base).score)
 assert(player.journey>0)
 console.log('Initial cars from dawn to morning peak',starts.map(c=>c.arrived))
