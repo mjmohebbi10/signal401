@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {SignalMatch,AdaptiveSignals,comparison,queueCounts,ROUND,readRating,recordDuel} from './dist/adaptive.js'
 import {City,DT,defaults,signal} from './dist/simulation.js'
-import {experimentCSV} from './dist/performance.js'
+import {experimentCSV,result} from './dist/performance.js'
 
 const plan=defaults()
 for(const level of ['pro','god']){
@@ -41,11 +41,16 @@ function duel(level,settings=plan){
     if(i%20===0)assert(m.reference.greens.flat().every(t=>t>=10&&t<=60))
   }
   assert(m.done&&walks>0)
-  assert.equal(m.city.crashes+m.other.crashes,0)
+  assert.equal(m.city.crashes+m.other.crashes+m.fixed.crashes,0)
+  assert.notEqual(m.fixed,m.other)
+  assert.equal(m.fixed.t,m.city.t)
+  assert.equal(m.fixed.arrived,m.other.arrived)
+  if(settings===plan)assert.equal(result(m.city,m.fixed).saved,0)
   assert.equal(m.city.patrol.cases.length+m.other.patrol.cases.length,0)
   assert.deepEqual(m.rules.limits,m.reference.limits)
   const t=m.city.t;m.step();assert.equal(m.city.t,t)
-  const csv=experimentCSV(m.city,m.other,m.rules,m.reference,{mode:'duel',labels:['player','ai_'+level]})
+  const csv=experimentCSV(m.city,m.other,m.rules,m.reference,{fixed:m.fixed,mode:'duel',labels:['player','ai_'+level]})
+  assert.equal(Number(csv.split('\r\n')[1].split('","')[8]),result(m.city,m.fixed).score)
   assert(csv.includes('"ai_'+level+'","network"'))
   assert(csv.includes('"duel","17","300.00","player","network"'))
   console.log('5 PM',level,[m.city,m.other].map(c=>[Math.round(c.wait),c.cleared]),'leader',comparison(m.city,m.other).leader)
@@ -81,7 +86,14 @@ recordDuel(win)
 assert(readRating().value>afterLoss.value)
 assert.equal(win.other.wait,simple.other.wait)
 const watch=new SignalMatch('auto',8,plan)
+assert.equal(watch.fixed,watch.other)
+assert(Number.isFinite(watch.city.patrol.next))
+assert(watch.city.drill(0))
+assert.equal(result(watch.city,watch.fixed).score,40)
 for(let i=0;i<100/DT;i++)watch.step()
+assert.equal(result(watch.city,watch.fixed).crashes,0)
+assert.equal(watch.city.crashes,1)
+assert.notEqual(result(watch.city,watch.fixed).saved,0)
 assert.equal(watch.city.arrived,watch.other.arrived)
 assert(watch.ai.detectors.every(d=>d.changes>0))
 assert(watch.reference.greens.flat().every(x=>x===30))

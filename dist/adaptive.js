@@ -132,13 +132,18 @@ export class SignalMatch{
     this.duel=mode==='duel'
     this.city=new City(hour,!this.duel)
     this.other=new City(hour,!this.duel)
-    for(const m of [this.city,this.other]){
+    // A duel needs a separate fixed-light reference for the score.
+    // Its two competitors keep identical, incident-free conditions.
+    this.fixed=this.duel?new City(hour,false):this.other
+    this.fixedRules=this.duel?defaults():null
+    if(this.duel)for(const m of [this.city,this.other,this.fixed]){
       m.patrol.next=Infinity
       m.nextCrash=Infinity
     }
     this.rules=this.duel?structuredClone(manual):defaults()
     this.reference=defaults()
     for(const plan of [this.rules,this.reference])plan.limits={...manual.limits}
+    if(this.duel)this.fixedRules.limits={...manual.limits}
     this.ai=new AdaptiveSignals(this.duel?this.other:this.city,this.duel?this.reference:this.rules,level)
     this.ai.update()
   }
@@ -148,5 +153,6 @@ export class SignalMatch{
     this.ai.update()
     this.city.step(this.rules)
     this.other.step(this.reference)
+    if(this.duel)this.fixed.step(this.fixedRules)
   }
 }
